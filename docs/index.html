@@ -11,16 +11,19 @@
   :root{
     --papel:#FAF7F0; --tinta:#14181F; --suave:#5A6472; --navy:#1E3A5F;
     --linea:#E4DED2; --code-bg:#1B2029; --code-fg:#E8E6E1;
+    --campo:#FFFFFF; --ok:#185C37; --alerta:#9B2226;
   }
   @media (prefers-color-scheme: dark){
     :root:not([data-theme="light"]){
       --papel:#10141A; --tinta:#ECEAE4; --suave:#9AA4B2; --navy:#8FB2DE;
       --linea:#242B35; --code-bg:#0A0D12; --code-fg:#E8E6E1;
+      --campo:#151B23; --ok:#7AD0A0; --alerta:#F28B8E;
     }
   }
   :root[data-theme="dark"]{
     --papel:#10141A; --tinta:#ECEAE4; --suave:#9AA4B2; --navy:#8FB2DE;
     --linea:#242B35; --code-bg:#0A0D12; --code-fg:#E8E6E1;
+    --campo:#151B23; --ok:#7AD0A0; --alerta:#F28B8E;
   }
   *{box-sizing:border-box}
   body{
@@ -34,11 +37,13 @@
   .lede{font-size:1.15rem; color:var(--suave); margin:0 0 1.5em; max-width:36em}
   .pills{display:flex; flex-wrap:wrap; gap:8px; margin:0 0 1.5em; padding:0; list-style:none}
   .pills li{font-size:.82rem; color:var(--suave); border:1px solid var(--linea); border-radius:999px; padding:4px 11px}
+  .actions{display:flex; flex-wrap:wrap; gap:10px; margin:0}
   .cta{display:inline-flex; align-items:center; gap:.5em; background:var(--navy); color:var(--papel);
        text-decoration:none; font-weight:600; padding:11px 20px; border-radius:8px; font-size:.95rem}
   .cta.ghost{background:transparent; color:var(--navy); border:1px solid var(--navy)}
   section{padding:44px 0; border-bottom:1px solid var(--linea)}
   h2{font-size:1.35rem; letter-spacing:-.01em; margin:0 0 .7em}
+  h3{font-size:.82rem; text-transform:uppercase; letter-spacing:.07em; color:var(--suave); font-weight:600; margin:1.35em 0 .6em}
   p{margin:0 0 1em; max-width:38em}
   blockquote{margin:1.4em 0; padding:14px 18px; border-left:3px solid var(--navy);
              background:color-mix(in srgb, var(--navy) 7%, transparent); font-style:italic; color:var(--tinta)}
@@ -55,6 +60,45 @@
   footer{padding:36px 0 64px; color:var(--suave); font-size:.92rem}
   footer a{color:var(--navy)}
   .muted{color:var(--suave); font-size:.92rem}
+
+  /* Verificador interactivo */
+  .verif-box{border:1px solid var(--linea); border-radius:10px; padding:18px; background:color-mix(in srgb, var(--campo) 65%, var(--papel))}
+  .verif-field{margin-bottom:14px}
+  .verif-label-row{display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:6px}
+  .verif-field label{display:block; font-size:.88rem; font-weight:600; color:var(--tinta)}
+  .verif-tools{display:flex; gap:8px}
+  .btn-mini{background:transparent; color:var(--navy); border:1px solid var(--linea); border-radius:6px;
+            font:inherit; font-size:.8rem; font-weight:600; padding:4px 10px; min-height:32px; cursor:pointer}
+  .btn-mini:hover{border-color:var(--navy)}
+  .verif-input{width:100%; background:var(--campo); color:var(--tinta); border:1px solid var(--linea);
+               border-radius:8px; padding:11px 12px; font:inherit; font-size:.95rem; line-height:1.55; resize:vertical}
+  .verif-input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:.88rem}
+  .verif-input:focus-visible,.btn-mini:focus-visible,.cta:focus-visible,a:focus-visible{
+    outline:2px solid var(--navy); outline-offset:2px}
+  .verif-note{margin:6px 0 0; font-size:.83rem; color:var(--suave); max-width:none}
+  .verif-results{margin-top:18px}
+  .verif-summary{padding:10px 14px; border-radius:8px; font-size:.92rem; font-weight:600; border:1px solid var(--linea)}
+  .verif-summary.ok{color:var(--ok); border-color:color-mix(in srgb, var(--ok) 35%, var(--linea));
+                    background:color-mix(in srgb, var(--ok) 8%, transparent)}
+  .verif-summary.alerta{color:var(--alerta); border-color:color-mix(in srgb, var(--alerta) 38%, var(--linea));
+                        background:color-mix(in srgb, var(--alerta) 8%, transparent)}
+  .verif-summary.neutro{color:var(--suave)}
+  .verif-list{list-style:none; padding:0; margin:0; display:grid; gap:10px}
+  .verif-item{border:1px solid var(--linea); border-left:3px solid var(--linea); border-radius:8px;
+              padding:11px 14px; background:var(--campo)}
+  .verif-item.ok{border-left-color:var(--ok)}
+  .verif-item.alerta{border-left-color:var(--alerta)}
+  .verif-item-head{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px}
+  .badge{display:inline-block; font-size:.76rem; font-weight:700; letter-spacing:.02em; padding:2px 8px; border-radius:999px}
+  .badge.ok{color:var(--ok); background:color-mix(in srgb, var(--ok) 13%, transparent)}
+  .badge.alerta{color:var(--alerta); background:color-mix(in srgb, var(--alerta) 13%, transparent)}
+  .verif-meta{font-size:.8rem; color:var(--suave)}
+  .verif-quote{display:block; word-break:break-word; white-space:pre-wrap; padding:4px 7px}
+  .verif-id-code{font-weight:600; word-break:break-all}
+  .verif-breakdown{margin:2px 0 0; font-size:.9rem; color:var(--tinta); max-width:none}
+  .verif-links{display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:8px; font-size:.84rem}
+  .verif-link{font-weight:600; text-decoration:underline; text-underline-offset:2px}
+  .verif-empty{font-size:.9rem; color:var(--suave); padding:8px 0}
 </style>
 </head>
 <body>
@@ -67,8 +111,9 @@
   <ul class="pills">
     <li>Sin dependencias</li><li>ESM</li><li>Node ≥ 18</li><li>MIT</li>
   </ul>
-  <p>
-    <a class="cta" href="https://github.com/lexarad/ecli-roj">Ver en GitHub</a>
+  <p class="actions">
+    <a class="cta" href="#verificador">Probar verificador</a>
+    <a class="cta ghost" href="https://github.com/lexarad/ecli-roj">Ver en GitHub</a>
     <a class="cta ghost" href="https://github.com/lexarad/ecli-roj#uso">Cómo se usa</a>
   </p>
 </header>
@@ -82,6 +127,37 @@
   el texto publica doctrina falsa con toda la apariencia de ser correcta.</p>
   <p>Por eso este paquete separa dos trabajos: comprobar la <em>forma</em> de un identificador,
   y comprobar que cada cita del texto tiene <em>respaldo</em> en un identificador verificable.</p>
+</section>
+
+<section id="verificador">
+  <h2>Verificador interactivo</h2>
+  <div class="verif-box">
+    <div class="verif-field">
+      <div class="verif-label-row">
+        <label for="borrador-texto">Borrador jurídico</label>
+        <div class="verif-tools">
+          <button type="button" class="btn-mini" id="btn-ejemplo">Ejemplo</button>
+          <button type="button" class="btn-mini" id="btn-limpiar">Limpiar</button>
+        </div>
+      </div>
+      <textarea id="borrador-texto" class="verif-input" rows="4" spellcheck="false">Como recuerda la STS 1234/2021 (ECLI:ES:TS:2021:1234), el plazo de ejercicio de la acción es de tres meses. Sin embargo, el Tribunal Constitucional, en su sentencia 190/2020, declaró que dicho cómputo no puede impedir el acceso efectivo a la jurisdicción cuando concurre causa no imputable a la parte.</textarea>
+    </div>
+    <div class="verif-field">
+      <div class="verif-label-row">
+        <label for="borrador-declarados">Identificadores ya comprobados (opcional, separados por comas)</label>
+      </div>
+      <input id="borrador-declarados" class="verif-input mono" type="text" spellcheck="false" value="ROJ: STS 1234/2021, ECLI:ES:TS:2021:1234">
+    </div>
+    <p class="verif-note">Evaluación instantánea 100 % en tu navegador: cero llamadas de red y cero datos enviados a ningún servidor.</p>
+  </div>
+
+  <div class="verif-results" aria-live="polite">
+    <div id="verificador-resumen" class="verif-summary neutro">Evaluando borrador…</div>
+    <h3>Citas detectadas en el texto</h3>
+    <ul id="verificador-citas" class="verif-list"></ul>
+    <h3>Validación y desglose de identificadores ECLI y ROJ</h3>
+    <ul id="verificador-ids" class="verif-list"></ul>
+  </div>
 </section>
 
 <section>
@@ -136,5 +212,6 @@ citasSinRespaldo(texto, ['ROJ: STS 1234/2021'])
 </footer>
 
 </div>
+<script type="module" src="./verificador.js"></script>
 </body>
 </html>
