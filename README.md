@@ -51,7 +51,10 @@ parseEcli('ECLI:ES:TS:2021:1234')
 |---|---|
 | `esEcli(id)` · `esRoj(id)` · `esIdentificadorValido(id)` | ¿Tiene forma válida? |
 | `parseEcli(id)` → `{ pais, tribunal, anio, numero }` | Descompone un ECLI, o `null`. |
-| `parseRoj(id)` → `{ tribunal, numero, anio }` | Descompone un ROJ, o `null`. |
+| `parseRoj(id)` → `{ tribunal, numero, anio, sede }` | Descompone un ROJ, o `null`. `sede` es `null` si no la lleva. |
+| `ecliDesdeRoj(id)` | ECLI que corresponde a un ROJ (`STSJ CAT 1234/2020` → `ECLI:ES:TSJCAT:2020:1234`), o `null`. |
+| `claveResolucion(id)` | Clave común de un ECLI y su ROJ, para saber si son la misma resolución. |
+| `identificadoresEnTexto(texto)` | Los ECLI y ROJ completos que aparecen en un texto. |
 | `normalizarIdentificador(id)` | Colapsa `ROJ: STS 1234/2021` y `sts 1234/2021`. |
 | `citaJurisprudencia(texto)` | ¿El texto cita alguna resolución concreta? |
 | `detectarCitas(texto)` → `[{ cita, indice }]` | Todas las referencias encontradas. |
@@ -62,7 +65,14 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
 ## Qué reconoce
 
 - **ECLI**: `ECLI:ES:TS:2021:1234`, `ECLI:EU:C:2019:801`.
-- **ROJ** del CENDOJ: `ROJ: STS 1234/2021` y la forma corta `STS 1234/2021`.
+- **ROJ** del CENDOJ: `ROJ: STS 1234/2021`, la forma corta `STS 1234/2021` y la sede
+  entre el tipo y el número (`SAP M 1234/2020`, `STSJ CAT 1234/2020`, `SJM A 1014/2017`).
+  Solo con los tipos de resolución de órganos españoles (sentencia `S` o auto `A` de
+  TS, AN, TC, TSJ, AP y juzgados) y años de 1979 al año siguiente al actual. `RJ 2019/1234`
+  o `Ley 39/2015` no son ROJ.
+- **Respaldo**: una cita queda respaldada si su identificador es **el mismo** que uno
+  declarado (tras normalizar), también entre un ROJ y su ECLI. `…:1234` no respalda
+  a `…:12345`, ni `STS 1234/2021` a `STS 1234/20212`.
 - **Abreviaturas** con lugar o «núm.» por medio: `SAP Barcelona núm. 55/2018`.
 - **Nombres desarrollados y coloquiales**: «el Tribunal Supremo…», «el Constitucional…»,
   «el TC…», «el alto tribunal…».
@@ -87,8 +97,22 @@ revise una persona. Marcar de menos significa publicar una sentencia que no exis
 Solo jurisdicción española. No consulta ninguna base de datos: comprueba **forma** y
 **respaldo**, no que la resolución exista. Para eso hace falta contrastar el
 identificador contra una fuente oficial — [CENDOJ](https://www.poderjudicial.es/search/)
-o el [buscador ECLI europeo](https://e-justice.europa.eu/) — que es justo el paso que
+o el [buscador ECLI europeo](https://e-justice.europa.eu/topics/legislation-and-case-law/european-case-law-identifier-ecli-search-engine_es) — que es justo el paso que
 este paquete te obliga a dar.
+
+### Cambios sobre la 1.0 que dejan de aceptar algo
+
+- Dejan de ser ROJ válidos las leyes y referencias de repertorios privados con forma
+  parecida (`RJ 2019/1234`, `Ley 39/2015`, `LO 6/1985`, `RD 1/2021`, `RDL 5/2020`), los
+  tipos de tribunales no españoles (`STJUE`, `STSJUE`, `STEDH`), `SJS` (el CENDOJ usa
+  `SJSO`) y los años anteriores a 1979 o posteriores al siguiente al actual.
+- `parseRoj` devuelve además `sede` (`null` si no la lleva).
+- El respaldo es por igualdad, no por contención: una cita cuyo identificador solo
+  contiene o empieza por el declarado ya no queda respaldada.
+- `detectarCitas` devuelve el identificador entero cuando lleva caracteres pegados
+  (`STS 1234/20212`, `ECLI:ES:TS:2021:1234-B`) en lugar de su prefijo válido, y
+  esas citas quedan sin respaldo. Un ECLI mal escrito (`ECLI:ES:TS:21:1234`) también
+  cuenta ya como cita sin respaldo.
 
 ## Tests
 

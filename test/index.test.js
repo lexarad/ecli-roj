@@ -11,6 +11,9 @@ import {
   citaJurisprudencia,
   detectarCitas,
   citasSinRespaldo,
+  ecliDesdeRoj,
+  claveResolucion,
+  identificadoresEnTexto,
 } from '../src/index.js'
 
 // ── Identificadores ──────────────────────────────────────────────────────────
@@ -63,9 +66,145 @@ test('parseEcli descompone y rechaza', () => {
 })
 
 test('parseRoj descompone y rechaza', () => {
-  assert.deepEqual(parseRoj('ROJ: SAP 55/2018'), { tribunal: 'SAP', numero: 55, anio: 2018 })
-  assert.deepEqual(parseRoj('STS 1234/2021'), { tribunal: 'STS', numero: 1234, anio: 2021 })
+  assert.deepEqual(parseRoj('ROJ: SAP 55/2018'), {
+    tribunal: 'SAP',
+    numero: 55,
+    anio: 2018,
+    sede: null,
+  })
+  assert.deepEqual(parseRoj('STS 1234/2021'), {
+    tribunal: 'STS',
+    numero: 1234,
+    anio: 2021,
+    sede: null,
+  })
   assert.equal(parseRoj('ECLI:ES:TS:2021:1234'), null)
+})
+
+// ── ROJ con sede (Audiencias Provinciales, TSJ, juzgados) ────────────────────
+
+test('ROJ con sede entre el tipo y el número', () => {
+  // Formas del CENDOJ: «STSJ CL 782/2011» ↔ ECLI:ES:TSJCL:2011:782 (e-justice).
+  for (const roj of [
+    'ROJ: SAP M 1234/2020',
+    'STSJ CAT 1234/2020',
+    'SAP B 55/2018',
+    'STSJ CL 782/2011',
+    'SJM A 1014/2017',
+    'STSJ ICAN 10/2019',
+  ]) {
+    assert.ok(esRoj(roj), roj)
+    assert.ok(esIdentificadorValido(roj), roj)
+  }
+  assert.deepEqual(parseRoj('ROJ: SAP M 1234/2020'), {
+    tribunal: 'SAP',
+    numero: 1234,
+    anio: 2020,
+    sede: 'M',
+  })
+  assert.deepEqual(parseRoj('stsj cat 1234/2020'), {
+    tribunal: 'STSJ',
+    numero: 1234,
+    anio: 2020,
+    sede: 'CAT',
+  })
+
+  // Sede que no existe, o sede en un órgano que no la lleva.
+  assert.ok(!esRoj('SAP LUGO 55/2018'))
+  assert.ok(!esRoj('STS M 1234/2021'))
+  assert.ok(!esRoj('STSJ M 1234/2021'))
+})
+
+test('ecliDesdeRoj deriva el ECLI cuando es derivable', () => {
+  assert.equal(ecliDesdeRoj('SAN 2389/2014'), 'ECLI:ES:AN:2014:2389')
+  assert.equal(ecliDesdeRoj('STSJ CL 782/2011'), 'ECLI:ES:TSJCL:2011:782')
+  assert.equal(ecliDesdeRoj('STSJ CAT 1234/2020'), 'ECLI:ES:TSJCAT:2020:1234')
+  assert.equal(ecliDesdeRoj('ROJ: SAP M 1234/2020'), 'ECLI:ES:APM:2020:1234')
+  assert.equal(ecliDesdeRoj('SJM A 1014/2017'), 'ECLI:ES:JMA:2017:1014')
+  assert.equal(ecliDesdeRoj('STS 1234/2021'), 'ECLI:ES:TS:2021:1234')
+  // Los autos llevan la «A» al final del número del ECLI.
+  assert.equal(ecliDesdeRoj('AAN 199/2015'), 'ECLI:ES:AN:2015:199A')
+  // Una Audiencia Provincial o un TSJ sin sede no tienen ECLI derivable.
+  assert.equal(ecliDesdeRoj('SAP 55/2018'), null)
+  assert.equal(ecliDesdeRoj('Ley 39/2015'), null)
+})
+
+test('declarar el ECLI respalda la cita por ROJ, y al revés', () => {
+  assert.deepEqual(citasSinRespaldo('Así lo dice la STSJ CAT 1234/2020.', ['ECLI:ES:TSJCAT:2020:1234']), [])
+  assert.deepEqual(citasSinRespaldo('Véase ECLI:ES:APM:2020:1234.', ['ROJ: SAP M 1234/2020']), [])
+  assert.deepEqual(citasSinRespaldo('Véase la STS 1234/2021.', ['ECLI:ES:TS:2021:1234']), [])
+  assert.equal(claveResolucion('ROJ: SAP M 1234/2020'), claveResolucion('ECLI:ES:APM:2020:1234'))
+  // Otro tribunal u otro número no es la misma resolución.
+  assert.equal(citasSinRespaldo('Véase la STS 1234/2021.', ['ECLI:ES:AN:2021:1234']).length, 1)
+  assert.equal(citasSinRespaldo('Véase el ATS 1234/2021.', ['ECLI:ES:TS:2021:1234']).length, 1)
+})
+
+// ── Lo que no es un ROJ ──────────────────────────────────────────────────────
+
+test('leyes y repertorios privados no son ROJ', () => {
+  for (const no of [
+    'RJ 2019/1234',
+    'JUR 2020/1',
+    'AC 2019/5',
+    'RTC 1999/1',
+    'Ley 39/2015',
+    'LO 6/1985',
+    'RD 1/2021',
+    'RDL 5/2020',
+    'STJUE 12/2020',
+    'STEDH 5/2019',
+  ]) {
+    assert.ok(!esRoj(no), no)
+    assert.ok(!esIdentificadorValido(no), no)
+    assert.equal(parseRoj(no), null, no)
+  }
+})
+
+test('el año del ROJ tiene que ser razonable', () => {
+  assert.ok(!esRoj('STS 1234/1950'))
+  assert.ok(!esRoj(`STS 1/${new Date().getFullYear() + 2}`))
+  assert.ok(esRoj('STS 1/1979'))
+  assert.ok(esRoj(`STS 1/${new Date().getFullYear() + 1}`))
+})
+
+// ── Identificador mal escrito: nunca el prefijo como válido ──────────────────
+
+test('un identificador con caracteres pegados no se recorta a su prefijo válido', () => {
+  for (const texto of ['ROJ: STS 1234/20212', 'Véase la STS 1234/20212.']) {
+    const citas = detectarCitas(texto)
+    assert.ok(citas.length >= 1, texto)
+    assert.ok(!citas.some((c) => c.cita === 'STS 1234/2021' || /2021$/.test(c.cita)), texto)
+    assert.equal(citasSinRespaldo(texto, ['STS 1234/2021']).length, citas.length, texto)
+  }
+
+  const conSufijo = detectarCitas('Véase ECLI:ES:TS:2021:1234-B en el fondo.')
+  assert.equal(conSufijo.length, 1)
+  assert.equal(conSufijo[0].cita, 'ECLI:ES:TS:2021:1234-B')
+  assert.equal(
+    citasSinRespaldo('Véase ECLI:ES:TS:2021:1234-B en el fondo.', ['ECLI:ES:TS:2021:1234']).length,
+    1,
+  )
+  // El punto final de la frase no forma parte del identificador.
+  assert.deepEqual(citasSinRespaldo('Véase ECLI:ES:TS:2021:1234.', ['ECLI:ES:TS:2021:1234']), [])
+})
+
+test('identificadoresEnTexto solo devuelve identificadores completos', () => {
+  assert.deepEqual(identificadoresEnTexto('la STS 1234/2021 y ECLI:ES:TS:2021:99.'), [
+    'STS 1234/2021',
+    'ECLI:ES:TS:2021:99',
+  ])
+  assert.deepEqual(identificadoresEnTexto('STS 1234/20212 y ECLI:ES:TS:2021:1234-B'), [])
+})
+
+// ── Respaldo por igualdad, no por subcadena ──────────────────────────────────
+
+test('el respaldo exige el mismo identificador, no uno que lo contenga', () => {
+  assert.equal(citasSinRespaldo('Véase ECLI:ES:TS:2021:12345.', ['ECLI:ES:TS:2021:1234']).length, 1)
+  assert.equal(citasSinRespaldo('Véase ECLI:ES:TS:2021:1234.', ['ECLI:ES:TS:2021:1']).length, 1)
+  assert.equal(citasSinRespaldo('Véase la STS 12345/2021.', ['STS 1234/2021']).length, 1)
+  assert.equal(citasSinRespaldo('Véase la STS 1234/2021.', ['STS 12345/2021']).length, 1)
+  // Normalización: mayúsculas, espacios y el prefijo ROJ:.
+  assert.deepEqual(citasSinRespaldo('Véase la sts  1234/2021.', ['ROJ: STS 1234/2021']), [])
 })
 
 // ── Detección en prosa ───────────────────────────────────────────────────────

@@ -30,20 +30,52 @@
  */
 export const RE_ECLI = /^ECLI:[A-Z]{2}:[A-Z0-9]+:\d{4}:[A-Z0-9]+$/i
 
+/*
+ * Códigos de órgano y de sede. Fuente: «Coordinador nacional del ECLI — España»,
+ * Portal Europeo de e-Justicia: el código de órgano del ECLI es la sigla del ROJ
+ * («ROJ STSJ CL 782/2011 → ECLI:ES:TSJCL:2011:782»), y los autos añaden «A» al
+ * número del ECLI. El CENDOJ pone la sede también en los juzgados
+ * («SJM A 1014/2017 ↔ ECLI:ES:JMA:2017:1014»).
+ */
+const ORGANOS_SIN_SEDE = 'TS|AN|TC'
+const SEDES_TSJ =
+  'AND|AR|AS|BAL|ICAN|CANT|CL|CLM|CAT|CV|EXT|GAL|LR|MAD|MU|NAV|PV|CE|ML'
+const ORGANOS_PROVINCIALES = 'AP|JPII|JPI|JI|JSO|JCA|JM|JVM|JP|JVP|JME|JF'
+const SEDES_PROVINCIA =
+  'VI|AB|A|AL|AV|BA|IB|B|BU|CC|CA|CS|CR|CO|C|CU|GI|GR|GU|SS|H|HU|J|LE|L|LO|LU|M|' +
+  'MA|MU|NA|OU|O|P|GC|PO|SA|TF|S|SG|SE|SO|T|TE|TO|V|VA|BI|ZA|Z|CE|ML'
+
+/**
+ * Tipo de resolución (S = sentencia, A = auto) + órgano + sede opcional.
+ * STC/ATC no son ROJ del CENDOJ, pero su número oficial coincide con el ECLI
+ * del Tribunal Constitucional, así que sirven igual de identificador.
+ */
+const FUENTE_TIPO_SEDE_ROJ =
+  `[SA](?:${ORGANOS_SIN_SEDE})` +
+  `|[SA]TSJ(?:\\s+(?:${SEDES_TSJ}))?` +
+  `|[SA](?:${ORGANOS_PROVINCIALES})(?:\\s+(?:${SEDES_PROVINCIA}))?`
+
+const FUENTE_ROJ = `(?:ROJ:\\s*)?(?:${FUENTE_TIPO_SEDE_ROJ})\\s+\\d+\\/\\d{4}`
+
 /**
  * ROJ — Repertorio Oficial de Jurisprudencia del CENDOJ.
- * Acepta `ROJ: STS 1234/2021` y la forma corta `STS 1234/2021`.
+ * Acepta `ROJ: STS 1234/2021`, la forma corta `STS 1234/2021` y la sede entre el
+ * tipo y el número (`SAP M 1234/2020`, `STSJ CAT 1234/2020`). Solo comprueba la
+ * forma: el año se comprueba aparte en `esRoj`.
  */
-export const RE_ROJ = /^(?:ROJ:\s*)?[A-Z]{2,5}\s+\d+\/\d{4}$/i
+export const RE_ROJ = new RegExp(`^${FUENTE_ROJ}$`, 'i')
+
+/** Primer año admitido en un ROJ. */
+const ANIO_MINIMO_ROJ = 1979
 
 /** ¿Es un ECLI con forma válida? */
 export function esEcli(id) {
   return RE_ECLI.test(String(id ?? '').trim())
 }
 
-/** ¿Es un ROJ con forma válida? */
+/** ¿Es un ROJ con forma válida y un año razonable (1979 al año en curso + 1)? */
 export function esRoj(id) {
-  return RE_ROJ.test(String(id ?? '').trim())
+  return parseRoj(id) !== null
 }
 
 /** ¿Es un identificador de jurisprudencia española con forma válida (ECLI o ROJ)? */
@@ -82,16 +114,75 @@ export function parseEcli(id) {
 }
 
 /**
- * Descompone un ROJ. Devuelve `null` si no es válido.
+ * Descompone un ROJ. Devuelve `null` si no es válido. `tribunal` es el tipo de
+ * resolución tal como va en el ROJ (`STS`, `SAP`, `STSJ`…) y `sede`, la sigla de
+ * la sede (`M`, `CAT`…) o `null` si no la lleva.
  *
- * @returns {{tribunal: string, numero: number, anio: number} | null}
+ * @returns {{tribunal: string, numero: number, anio: number, sede: string | null} | null}
  */
 export function parseRoj(id) {
   const s = String(id ?? '').trim()
   if (!RE_ROJ.test(s)) return null
-  const m = s.replace(/^ROJ:\s*/i, '').match(/^([A-Z]{2,5})\s+(\d+)\/(\d{4})$/i)
+  const m = s.replace(/^ROJ:\s*/i, '').match(/^([A-Z]+)(?:\s+([A-Z]+))?\s+(\d+)\/(\d{4})$/i)
   if (!m) return null
-  return { tribunal: m[1].toUpperCase(), numero: Number(m[2]), anio: Number(m[3]) }
+  const anio = Number(m[4])
+  if (anio < ANIO_MINIMO_ROJ || anio > new Date().getFullYear() + 1) return null
+  return {
+    tribunal: m[1].toUpperCase(),
+    numero: Number(m[3]),
+    anio,
+    sede: m[2] ? m[2].toUpperCase() : null,
+  }
+}
+
+/**
+ * ECLI que corresponde a un ROJ, o `null` si no es derivable (ROJ inválido, o
+ * Audiencia Provincial / TSJ sin sede). `STSJ CAT 1234/2020` →
+ * `ECLI:ES:TSJCAT:2020:1234`; los autos añaden «A»: `AAN 199/2015` →
+ * `ECLI:ES:AN:2015:199A`.
+ */
+export function ecliDesdeRoj(id) {
+  const r = parseRoj(id)
+  if (!r) return null
+  const organo = r.tribunal.slice(1)
+  if ((organo === 'AP' || organo === 'TSJ') && !r.sede) return null
+  const sufijo = r.tribunal.startsWith('A') ? 'A' : ''
+  return `ECLI:ES:${organo}${r.sede ?? ''}:${r.anio}:${r.numero}${sufijo}`
+}
+
+/**
+ * Clave con la que dos identificadores de la misma resolución coinciden: el ECLI
+ * normalizado (derivado del ROJ cuando se puede) o, si no, el ROJ normalizado.
+ * `null` si el identificador no tiene forma válida.
+ */
+export function claveResolucion(id) {
+  if (esEcli(id)) return normalizarIdentificador(id)
+  if (!esRoj(id)) return null
+  return normalizarIdentificador(ecliDesdeRoj(id) ?? id)
+}
+
+// Límite final de un identificador: ni alfanumérico, ni «/» ni «-» pegados
+// («1234-B» no es el ECLI «1234»); un punto solo si cierra la frase.
+const FIN_IDENTIFICADOR = '(?![A-Z0-9/-]|\\.[A-Z0-9])'
+
+const RE_IDENTIFICADOR_EN_TEXTO = new RegExp(
+  `(?<![A-Z0-9])(?:ECLI:[A-Z]{2}:[A-Z0-9]+:\\d{4}:[A-Z0-9]+|${FUENTE_ROJ})${FIN_IDENTIFICADOR}`,
+  'gi',
+)
+
+/**
+ * Identificadores ECLI o ROJ completos y con forma válida que aparecen en un
+ * texto, en orden. Uno con caracteres pegados (`STS 1234/20212`,
+ * `ECLI:ES:TS:2021:1234-B`) no cuenta: no se recorta a su prefijo válido.
+ *
+ * @returns {string[]}
+ */
+export function identificadoresEnTexto(texto) {
+  const fuera = []
+  for (const m of String(texto ?? '').matchAll(RE_IDENTIFICADOR_EN_TEXTO)) {
+    if (esIdentificadorValido(m[0])) fuera.push(m[0].trim())
+  }
+  return fuera
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -100,7 +191,12 @@ export function parseRoj(id) {
 
 /** Abreviaturas de resolución que preceden a una cita concreta. */
 const TRIBUNALES_ABREV =
-  'STS|STSJ|SAP|SJPI|STC|SAN|ATS|AAP|AAN|STSJUE|STJUE|STEDH|ATSJ|SJM|SJS'
+  'STS|STSJ|SAP|SJPI|STC|SAN|ATS|AAP|AAN|STSJUE|STJUE|STEDH|ATSJ|SJM|SJS|' +
+  'ATC|SJPII|SJI|SJSO|SJCA|SJP|SJVM|SJVP|SJME|SJF|AJPI|AJI|AJSO|AJCA|AJM|AJP'
+
+// Resto del token pegado al número: la cita se queda con todo («STS 1234/20212»
+// entero), para que nunca se respalde por un prefijo que sí sería válido.
+const COLA_TOKEN = '[A-Z0-9/-]*'
 
 const MESES =
   'enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre'
@@ -129,10 +225,11 @@ const ID_ESPECIFICO =
   `\\d{1,2}\\s+de\\s+(?:${MESES})\\s+de\\s+\\d{4}|(?:${MESES})\\s+de\\s+\\d{4}`
 
 const FUENTE_CITA = [
-  'ECLI:[A-Z]{2}:[A-Z0-9]+:\\d{4}:[A-Z0-9]+',
-  'ROJ:\\s*[A-Z]{2,5}\\s+\\d+\\/\\d{4}',
+  // El ECLI se toma entero, también si está mal escrito («…:1234-B»).
+  'ECLI:[A-Z]{2}:[A-Z0-9]+(?:[:./-][A-Z0-9]+)*',
+  `ROJ:\\s*[A-Z]{2,5}(?:\\s+[A-Z]{1,4})?\\s+\\d+\\/\\d{4}${COLA_TOKEN}`,
   // Abreviatura + (hasta 25 caracteres de lugar o «núm.») + número/año.
-  `\\b(?:${TRIBUNALES_ABREV})\\b[^\\n]{0,25}?\\d+\\/\\d{2,4}`,
+  `\\b(?:${TRIBUNALES_ABREV})\\b[^\\n]{0,25}?\\d+\\/\\d{2,4}${COLA_TOKEN}`,
   // Nombre desarrollado + identificador. Admite solo el año: un tribunal
   // nombrado junto a un año ya es una atribución concreta.
   `(?:${TRIBUNAL_NOMBRE})[^\\n.;]{0,90}?(?:${ID_ESPECIFICO}|de\\s+\\d{4})`,
@@ -177,21 +274,25 @@ export function detectarCitas(texto) {
  * ninguno de los identificadores declarados. Una lista no vacía significa que el
  * texto atribuye doctrina a resoluciones que nadie ha comprobado.
  *
- * El respaldo se comprueba por contención sobre la forma normalizada, de modo
- * que «ROJ: STS 1234/2021» respalda a «STS 1234/2021» dentro de una frase.
- * Los identificadores declarados con forma inválida se ignoran: no respaldan nada.
+ * Una cita está respaldada si contiene al menos un identificador completo y
+ * todos los que contiene son **iguales** a alguno declarado, tras normalizar
+ * (mayúsculas, espacios, prefijo `ROJ:`) y pasar el ROJ a su ECLI cuando es
+ * derivable: «ROJ: STS 1234/2021» respalda a «STS 1234/2021» y a
+ * «ECLI:ES:TS:2021:1234», pero «…:1234» no respalda a «…:12345». Una cita sin
+ * identificador («el Tribunal Constitucional, en su sentencia 190/2020») nunca
+ * queda respaldada. Los declarados con forma inválida se ignoran.
  *
  * @param {string} texto Texto redactado (el cuerpo real, no lo que el modelo diga de sí mismo).
  * @param {string[]} identificadoresDeclarados ECLIs o ROJs que sí se han comprobado.
  * @returns {Array<{ cita: string, indice: number }>} citas sin respaldo
  */
 export function citasSinRespaldo(texto, identificadoresDeclarados = []) {
-  const declarados = identificadoresDeclarados
-    .filter(esIdentificadorValido)
-    .map(normalizarIdentificador)
+  const declarados = new Set(
+    identificadoresDeclarados.map(claveResolucion).filter((clave) => clave !== null),
+  )
 
   return detectarCitas(texto).filter((hallazgo) => {
-    const normalizada = normalizarIdentificador(hallazgo.cita)
-    return !declarados.some((d) => normalizada.includes(d) || d.includes(normalizada))
+    const ids = identificadoresEnTexto(hallazgo.cita)
+    return ids.length === 0 || !ids.every((id) => declarados.has(claveResolucion(id)))
   })
 }
