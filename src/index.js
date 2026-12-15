@@ -781,6 +781,9 @@ function numeroDeCita(cita) {
   const piezas = cita
     .replace(/(\d)\.(?=\d{3})/g, '$1')
     .replace(/\/\d\d(\d\d)(?!\d)/g, '/$1')
+    // La sala o la sección no son parte del número: «Sala 1.ª», «Sección 28».
+    .replace(/\b(?:sala|secci[oó]n)\s+\d+/gi, ' ')
+    .replace(/\d+\.?[ºª°]/g, ' ')
     .match(new RegExp(`\\d+|${MESES}`, 'gi'))
   return (piezas ?? []).join(' ').toLowerCase()
 }
