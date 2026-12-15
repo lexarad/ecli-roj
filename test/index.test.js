@@ -955,6 +955,24 @@ test('la ventana de la abreviatura no cruza un año ni otra abreviatura', () => 
   )
 })
 
+test('la ventana de la abreviatura sí cruza «de» + el número y «desde AAAA»', () => {
+  // Cuatro cifras seguidas de «/» son el número, no un año; «desde» no es «de».
+  for (const [t, cita] of [
+    ['La STS de 1234/2021 dice X.', 'STS de 1234/2021'],
+    ['La STS de 2021/1234 dice X.', 'STS de 2021/1234'],
+    ['La STS (desde 2019) 5/2021 dice X.', 'STS (desde 2019) 5/2021'],
+    ['La STS de 2021 / 1234 dice X.', 'STS de 2021 / 1234'],
+  ]) {
+    assert.deepEqual(detectarCitas(t).map((c) => c.cita), [cita], t)
+    assert.deepEqual(citasSinRespaldo(t).map((c) => c.cita), [cita], t)
+  }
+  // Junto a su identificador queda en ámbar, nunca verde.
+  assert.deepEqual(
+    citasSinRespaldo('La STS de 1234/2021 (ECLI:ES:TS:2021:1234) dice X.', ['ECLI:ES:TS:2021:1234']),
+    [{ cita: 'STS de 1234/2021', indice: 3, juntoA: 'ECLI:ES:TS:2021:1234' }],
+  )
+})
+
 test('salen en rojo: la sede, el órgano o el tipo no son los del identificador', () => {
   const rojo = [
     // La sección entre el órgano y la sede no esconde la sede.
@@ -1082,6 +1100,8 @@ test('las formas nuevas de la ventana siguen siendo lineales', () => {
     `STSJ ${'1 '.repeat(50000)}`,
     `STS ${'1234567'.repeat(15000)}`,
     `STS ${'de 2020 '.repeat(12000)}`,
+    `STS ${'de 2020/'.repeat(12000)}`,
+    `STS ${'desde 2019 '.repeat(10000)}`,
     `${'La SAP de Madrid (Sección 28.ª) '.repeat(3000)}9/2021`,
     `${'La Audiencia de del Supremo '.repeat(3500)} (ECLI:ES:TS:2020:1)`,
     `${'STS 99/2021 - rec. 5/2019; de 04/05/2021 '.repeat(2500)}ECLI:ES:TS:2021:1234`,

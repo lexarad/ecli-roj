@@ -130,8 +130,10 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
     «Gerona», «Illes Balears» e «Islas Baleares») y la capital cuando la AP se nombra
     también por ella («Oviedo», «San Sebastián»). Un TSJ con varias sedes se compara
     por comunidad («STSJ de Andalucía (Sevilla)» es `TSJAND`). La sección, la sala
-    o el número de juzgado entre el órgano y el lugar no lo tapan («Audiencia
-    Provincial (Sección 15.ª) de Barcelona», «SJS n.º 3 de Madrid»). La sección de la AP de
+    o el número de juzgado entre el órgano y el lugar no lo tapan si el ordinal va en
+    cifra: «15», «15.ª» o «15ª» («Audiencia Provincial (Sección 15.ª) de Barcelona»,
+    «SJS n.º 3 de Madrid»). Con otra forma («Sección 15a», «Sección 15 bis») puede no
+    ver el lugar, y la cita queda en ámbar en vez de en rojo. La sección de la AP de
     Cádiz en Ceuta publica como `APCE` y la de Málaga en Melilla como `APML`, así que
     «Cádiz» admite `APCA` y `APCE`, y «Málaga», `APMA` y `APML`; los asuntos de Ceuta
     y Melilla en el TSJ son del de Andalucía. Si el identificador no lleva sede, o la cita nombra un lugar que no
@@ -194,12 +196,15 @@ centrales ni los tribunales militares. Además:
 - Tras una abreviatura no lee la fecha con guiones o puntos (`STS 12-5-2020`,
   `STS 12.5.2020`), ni el número que sigue a un ROJ entre paréntesis («STS (ROJ: STS
   1234/2021) 99/2020»).
+- Entre la abreviatura y su número caben 60 caracteres. Si la cita va por fecha, 45
+  hasta el día (60 hasta el año). Con más, no la detecta: «La STSJ de Madrid, Sala de
+  lo Contencioso-Administrativo, Sección 2.ª, núm. 123/2021 declara X.» y «La STS,
+  Sala de lo Contencioso-Administrativo, Sección 3.ª, de 3 de mayo de 2021 declara X.»
+  no dan ninguna cita.
 - Quedan en rojo aunque lleven su identificador: la cita junto a un ECLI del TJUE
-  escrito sin «ECLI:» («(EU:C:2021:164)»), y la que lleva «de fecha» dentro
-  («STS de fecha 4 de mayo de 2021 (ECLI:…)»): «de fecha» solo cuenta entre la cita y
-  el identificador («STS 99/2021, de fecha 3 de mayo de 2021 (ECLI:…)»). También la
-  cita que sigue a dos lugares («la Audiencia de Madrid y la de Toledo, en sentencia
-  5/2020»), aunque el identificador sea de uno de ellos.
+  escrito sin «ECLI:» («(EU:C:2021:164)») y la cita que sigue a dos lugares («la
+  Audiencia de Madrid y la de Toledo, en sentencia 5/2020»), aunque el identificador
+  sea de uno de ellos.
 - El ámbar no compara el órgano de un juzgado escrito en prosa («la sentencia del
   Juzgado de lo Penal 9/2021» junto a un ECLI de la AN) ni la sede escrita tras una
   coma («SAP, Madrid, 9/2021» junto a un ECLI de Barcelona).

@@ -298,7 +298,9 @@ const ventanaDeLinea = (max) => `(?:(?!${CORTE_IDENTIFICADOR})${CARACTER_LINEA})
  * Tenerife», «STSJ de Andalucía (Sevilla), Sala de lo Social,», «SAP Barcelona,
  * Sección 15.ª, núm.». No cruza «de AAAA»: tras «STS de 12 de mayo de 2020» el
  * número/año que venga («(rec. 4567/2019)», «y la SAP 5/2019») es de otra cosa;
- * la fecha se detecta por su rama y el año solo, por la de «de AAAA». Sí cruza un
+ * la fecha se detecta por su rama y el año solo, por la de «de AAAA». Las cuatro
+ * cifras seguidas de «/» son el número («STS de 1234/2021», «de 2021/1234») y
+ * «desde 2019» no es «de AAAA»: esos sí se cruzan. Sí cruza un
  * ECLI, como antes: «la STS (ECLI:…) 99/2020» es una sola cita y el 99/2020 que
  * queda la deja en rojo. Las cifras se leen enteras (hasta siete) y de una sola
  * forma, para que la ventana no pueda partir una tira de dígitos de varias
@@ -308,7 +310,7 @@ const ventanaDeLinea = (max) => `(?:(?!${CORTE_IDENTIFICADOR})${CARACTER_LINEA})
  */
 const ABREV_QUE_CORTA = TRIBUNALES_ABREV.split('|').filter((a) => a !== 'SAN').join('|')
 const VENTANA_ABREVIATURA =
-  `(?:(?!de\\s+\\d{4}(?!\\d)|\\b(?:${ABREV_QUE_CORTA})\\b)(?:[^\\n\\d]|\\d{1,7}(?!\\d)|${SALTO_SIMPLE})){0,60}?`
+  `(?:(?!\\bde\\s+\\d{4}(?!\\d|[ \\t]{0,3}\\/)|\\b(?:${ABREV_QUE_CORTA})\\b)(?:[^\\n\\d]|\\d{1,7}(?!\\d)|${SALTO_SIMPLE})){0,60}?`
 
 const FUENTE_CITA = [
   // El ECLI se toma entero, también si está mal escrito («…:1234-B»).
