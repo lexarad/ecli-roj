@@ -324,10 +324,12 @@ export function detectarCitas(texto) {
 
 /**
  * Siguiente elemento de una lista de citas: «…, 99/2020», «… y 99/2020»,
- * «…; núm. 99/2020». Solo se busca justo detrás de una cita.
+ * «…; núm. 99/2020». Solo se busca justo detrás de una cita. Cada espacio
+ * tiene un solo tramo que lo puede consumir: con dos que se solapan, una
+ * cita seguida de muchos espacios retrocede en tiempo cuadrático.
  */
 const RE_SIGUIENTE_EN_LISTA = new RegExp(
-  `[ \\t)\\]]*(?:[,;]\\s*|\\s+[ye]\\s+)(?:(?:la|las|el|los)\\s+)?` +
+  `(?:[ \\t]*[)\\]])*(?:[ \\t]*[,;]\\s*|\\s+[ye]\\s+)(?:(?:la|las|el|los)\\s+)?` +
     `(?:n[úu]m\\.\\s*|n\\.?[ºo]\\.?\\s*)?${NUMERO}\\s*\\/\\s*\\d{2,4}(?![0-9])`,
   'iy',
 )
@@ -400,6 +402,8 @@ const RE_HUECO_JUNTO = new RegExp(
   'i',
 )
 const MAX_HUECO_JUNTO = 60
+const RE_MARCA_IDENTIFICADOR = /ECLI:|ROJ[:\s]/i
+const RE_MARCA_DELANTE = /(?:ECLI:|ROJ(?::\s*|\s+))$/i
 
 /**
  * Cada cita del texto con los identificadores que contiene y si queda
@@ -420,7 +424,13 @@ function analizarCitas(texto, identificadoresDeclarados = []) {
   for (let k = 0; k + 1 < citas.length; k++) {
     const c = citas[k]
     const siguiente = citas[k + 1]
-    if (c.respaldada || c.ids.length > 0 || !siguiente.respaldada) continue
+    // Un «ECLI:…» o «ROJ …» mal formado no es prosa: sigue siendo un
+    // identificador inválido, no una cita pendiente de asociar. El prefijo
+    // puede quedar fuera de la cita («ROJ: STS 12/20» se detecta como «STS 12/20»).
+    const marcado =
+      RE_MARCA_IDENTIFICADOR.test(c.cita) ||
+      RE_MARCA_DELANTE.test(s.slice(Math.max(0, c.indice - 12), c.indice))
+    if (c.respaldada || c.ids.length > 0 || !siguiente.respaldada || marcado) continue
     const hueco = s.slice(c.fin, siguiente.indice)
     if (hueco.length <= MAX_HUECO_JUNTO && RE_HUECO_JUNTO.test(hueco)) c.juntoA = siguiente.ids[0]
   }

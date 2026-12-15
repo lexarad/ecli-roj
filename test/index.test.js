@@ -510,6 +510,33 @@ test('tercer estado: una cita en prosa junto a un identificador declarado', () =
   assert.deepEqual(citasSinRespaldo('La STS 99/2020 lo dice.'), [{ cita: 'STS 99/2020', indice: 3 }])
 })
 
+test('tercer estado: un ECLI o ROJ mal formado no pasa a «junto a»', () => {
+  const declarados = ['ECLI:ES:TS:2020:1234']
+  assert.deepEqual(citasSinRespaldo('ECLI:ES:TS:21:99 (ECLI:ES:TS:2020:1234)', declarados), [
+    { cita: 'ECLI:ES:TS:21:99', indice: 0 },
+  ])
+  // El prefijo queda fuera de la cita detectada y aun así cuenta.
+  assert.deepEqual(citasSinRespaldo('ROJ: STS 12/20, ECLI:ES:TS:2020:1234', declarados), [
+    { cita: 'STS 12/20', indice: 5 },
+  ])
+  assert.deepEqual(citasSinRespaldo('Roj XYZ 1/2020 (ECLI:ES:TS:2020:1234)', declarados), [
+    { cita: 'Roj XYZ 1/2020', indice: 0 },
+  ])
+})
+
+test('una cita seguida de muchos espacios no retrocede en tiempo cuadrático', () => {
+  // Con dos tramos de espacios solapados tras la cita, 99 000 espacios tardaban unos 10 s.
+  for (const relleno of [' ', '\t', ' )', ') ', ' ,']) {
+    for (const cita of ['STS 1/2020', 'ROJ: STS 1/2020', 'la sentencia de 3 de mayo de 2020']) {
+      const t = cita + relleno.repeat(Math.ceil(99000 / relleno.length)) + 'texto'
+      const t0 = performance.now()
+      citasSinRespaldo(t, [])
+      const ms = performance.now() - t0
+      assert.ok(ms < 500, `${JSON.stringify(cita)} + ${JSON.stringify(relleno)}: ${ms.toFixed(0)} ms`)
+    }
+  }
+})
+
 test('la detección del texto sigue siendo lineal a 100.000 y 500.000 caracteres', () => {
   const trozos = [
     'La STS 1234/2021 y 99/2020, ',

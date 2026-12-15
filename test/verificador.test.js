@@ -420,6 +420,20 @@ test('el campo de texto a 100.000 caracteres se analiza en tiempo lineal', () =>
   assert.ok(ms < 2000, `analizarBorrador tardó ${ms.toFixed(0)} ms`)
 })
 
+test('el campo de texto con una cita y 99 000 espacios se analiza en tiempo lineal', () => {
+  const t0 = performance.now()
+  const res = web.analizarBorrador(`STS 1/2020${' '.repeat(99000)}texto`, '')
+  const ms = performance.now() - t0
+  assert.equal(res.totalCitas, 1)
+  assert.ok(ms < 500, `analizarBorrador tardó ${ms.toFixed(0)} ms`)
+})
+
+test('un ECLI mal formado junto a uno declarado sigue contando sin respaldo', () => {
+  const res = web.analizarBorrador('ECLI:ES:TS:21:99 (ECLI:ES:TS:2020:1234)', 'ECLI:ES:TS:2020:1234')
+  assert.equal(res.totalSinRespaldo, 1)
+  assert.equal(res.totalJunto, 0)
+})
+
 test('una tira larga de puntuación en los declarados se analiza en tiempo lineal', () => {
   // Con /[.,;:)\]]+$/ esta entrada tardaba más de 30 s a 200 000 caracteres.
   const n = 200000
