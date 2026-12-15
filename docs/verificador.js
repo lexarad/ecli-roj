@@ -61,7 +61,11 @@ const FUENTE_TIPO_SEDE_ROJ =
   `|[SA]TSJ(?:\\s+(?:${SEDES_TSJ}))?` +
   `|[SA](?:${ORGANOS_PROVINCIALES})(?:\\s+(?:${SEDES_PROVINCIA}))?`
 
-const FUENTE_ROJ = `(?:ROJ:\\s*)?(?:${FUENTE_TIPO_SEDE_ROJ})\\s+\\d+\\/\\d{4}`
+/** Prefijo «ROJ:», también sin los dos puntos («Roj STS 1234/2021», como en el CENDOJ). */
+const FUENTE_PREFIJO_ROJ = 'ROJ(?::\\s*|\\s+)'
+const RE_PREFIJO_ROJ = new RegExp(`^${FUENTE_PREFIJO_ROJ}`, 'i')
+
+const FUENTE_ROJ = `(?:${FUENTE_PREFIJO_ROJ})?(?:${FUENTE_TIPO_SEDE_ROJ})\\s+\\d+\\/\\d{4}`
 
 /**
  * ROJ — Repertorio Oficial de Jurisprudencia del CENDOJ.
@@ -96,14 +100,15 @@ export function esIdentificadorValido(id) {
 
 /**
  * Normaliza un identificador para poder compararlo: mayúsculas, sin el prefijo
- * `ROJ:` y sin espacios. `«ROJ: STS 1234/2021»` y `«sts 1234/2021»` colapsan al
- * mismo valor.
+ * `ROJ:` (con o sin los dos puntos) y sin espacios. `«ROJ: STS 1234/2021»` y
+ * `«sts 1234/2021»` colapsan al mismo valor, pero para el respaldo no equivalen:
+ * eso lo decide `claveResolucion`, que no admite `STS 1234/2021` sin `ROJ:`.
  */
 export function normalizarIdentificador(id) {
   return String(id ?? '')
     .trim()
     .toUpperCase()
-    .replace(/^ROJ:/, '')
+    .replace(RE_PREFIJO_ROJ, '')
     .replace(/\s+/g, '')
 }
 
@@ -134,8 +139,8 @@ export function parseEcli(id) {
 export function parseRoj(id) {
   const s = String(id ?? '').trim()
   if (!RE_ROJ.test(s)) return null
-  const conPrefijo = /^ROJ:/i.test(s)
-  const m = s.replace(/^ROJ:\s*/i, '').match(/^([A-Z]+)(?:\s+([A-Z]+))?\s+(\d+)\/(\d{4})$/i)
+  const conPrefijo = RE_PREFIJO_ROJ.test(s)
+  const m = s.replace(RE_PREFIJO_ROJ, '').match(/^([A-Z]+)(?:\s+([A-Z]+))?\s+(\d+)\/(\d{4})$/i)
   if (!m) return null
   const anio = Number(m[4])
   if (anio < ANIO_MINIMO_ROJ || anio > new Date().getFullYear() + 1) return null
@@ -177,8 +182,9 @@ export function claveResolucion(id) {
 }
 
 // Límite final de un identificador: ni alfanumérico, ni «/» ni «-» pegados
-// («1234-B» no es el ECLI «1234»); un punto solo si cierra la frase.
-const FIN_IDENTIFICADOR = '(?![A-Z0-9/-]|\\.[A-Z0-9])'
+// («1234-B» no es el ECLI «1234»); un punto o dos puntos solo si no siguen
+// con otra parte («…:1234:5» no es el ECLI «…:1234»).
+const FIN_IDENTIFICADOR = '(?![A-Z0-9/-]|[.:][A-Z0-9])'
 
 const RE_IDENTIFICADOR_EN_TEXTO = new RegExp(
   `(?<![A-Z0-9])(?:ECLI:[A-Z]{2}:[A-Z0-9]+:\\d{4}:[A-Z0-9]+|${FUENTE_ROJ})${FIN_IDENTIFICADOR}`,
@@ -214,7 +220,24 @@ function identificadoresConPosicion(texto) {
 /** Abreviaturas de resolución que preceden a una cita concreta. */
 const TRIBUNALES_ABREV =
   'STS|STSJ|SAP|SJPI|STC|SAN|ATS|AAP|AAN|STSJUE|STJUE|STEDH|ATSJ|SJM|SJS|' +
-  'ATC|SJPII|SJI|SJSO|SJCA|SJP|SJVM|SJVP|SJME|SJF|AJPI|AJI|AJSO|AJCA|AJM|AJP'
+  'ATC|SJPII|SJI|SJSO|SJCA|SJP|SJVM|SJVP|SJME|SJF|AJPI|AJI|AJSO|AJCA|AJM|AJP|' +
+  // Plurales: «las SSTS 99/2020 y 100/2020».
+  'SSTS|SSTSJ|SSAP|SSTC|SSAN|AATS|AATC|AAAP|AAAN|AATSJ'
+
+/** Salto de línea suelto (el de un PDF pegado); dos seguidos cortan la cita. */
+const SALTO_SIMPLE = '\\n(?![ \\t\\r]*\\n)'
+
+/**
+ * Un carácter de prosa dentro de una cita. El punto corta la cita salvo en
+ * «núm.», «n.º», «N.ª», «4.ª» o «Sala 1.ª». El salto de línea suelto vale como
+ * espacio solo dentro de una cita ya empezada (tras la abreviatura, «sentencia»
+ * o «auto»): tras el nombre de un tribunal o un «Asunto:» de encabezado, corta.
+ * Las alternativas no se solapan: «núm.º» se lee solo letra a letra, porque si
+ * también pudiera leerse como «núm.» + «º», cada repetición duplicaría los
+ * caminos y una ventana que falla retrocedería en tiempo exponencial.
+ */
+const CARACTER_LINEA = '(?:n[úu]m\\.(?![ºª°])|\\.(?=[ºª°])|[^\\n.;])'
+const CARACTER_CITA = `(?:${CARACTER_LINEA}|${SALTO_SIMPLE})`
 
 // Resto del token pegado al número: la cita se queda con todo («STS 1234/20212»
 // entero), para que nunca se respalde por un prefijo que sí sería válido.
@@ -238,8 +261,16 @@ const TRIBUNAL_NOMBRE =
   'tribunal\\s+europeo\\s+de\\s+derechos\\s+humanos|tribunal\\s+general|el\\s+constitucional|el\\s+supremo|' +
   'alto\\s+tribunal|\\bTC\\b|\\bTS\\b|\\bTJUE\\b|\\bTEDH\\b|\\bTSJ\\b|\\bTJCE\\b'
 
-/** Sustantivo que anuncia una resolución concreta. */
-const RESOL_NOUN = 'sentencia|auto|resoluci[óo]n|fallo|asunto'
+/**
+ * Sustantivo que anuncia una resolución concreta. «autos» en plural no: «en los
+ * autos 123/2020» es el número del procedimiento. Los autos en plural se citan
+ * con «AATS» o con el tribunal («los autos del Tribunal Supremo de…»).
+ */
+const RESOL_SENTENCIA = 'sentencias?|auto'
+const RESOL_OTRA = 'resoluci(?:[óo]n|ones)|fallos?|asuntos?'
+
+/** Número de resolución: hasta 7 cifras, o con punto de millar («1.234»). */
+const NUMERO = '(?:\\d{1,3}(?:\\.\\d{3}){1,2}|\\d{1,7})'
 
 /**
  * Identificador específico: número/año, fecha corta, o fecha larga en castellano.
@@ -247,7 +278,7 @@ const RESOL_NOUN = 'sentencia|auto|resoluci[óo]n|fallo|asunto'
  * tira larga de dígitos no hace que la búsqueda se vuelva cuadrática.
  */
 const ID_ESPECIFICO =
-  `\\d{1,7}\\s*[/-]\\s*\\d{2,4}|\\d{1,2}\\s*[/.-]\\s*\\d{1,2}\\s*[/.-]\\s*\\d{2,4}|` +
+  `${NUMERO}\\s*[/-]\\s*\\d{2,4}|\\d{1,2}\\s*[/.-]\\s*\\d{1,2}\\s*[/.-]\\s*\\d{2,4}|` +
   `\\d{1,2}\\s+de\\s+(?:${MESES})\\s+de\\s+\\d{4}|(?:${MESES})\\s+de\\s+\\d{4}`
 
 const RE_ID_ESPECIFICO = new RegExp(ID_ESPECIFICO, 'i')
@@ -258,27 +289,30 @@ const RE_ID_ESPECIFICO = new RegExp(ID_ESPECIFICO, 'i')
  * «el Tribunal Supremo (ECLI:…) y la sentencia 99/2020» sería una sola cita y
  * la sentencia 99/2020 quedaría respaldada por el ECLI de otra resolución.
  */
-const CORTE_IDENTIFICADOR = `(?<![A-Z0-9])(?:ECLI:|ROJ:|(?:${FUENTE_TIPO_SEDE_ROJ})\\s+\\d)`
-const ventana = (max) => `(?:(?!${CORTE_IDENTIFICADOR})[^\\n.;]){0,${max}}?`
+const CORTE_IDENTIFICADOR = `(?<![A-Z0-9])(?:ECLI:|ROJ[:\\s]|(?:${FUENTE_TIPO_SEDE_ROJ})\\s+\\d)`
+const ventana = (max) => `(?:(?!${CORTE_IDENTIFICADOR})${CARACTER_CITA}){0,${max}}?`
+const ventanaDeLinea = (max) => `(?:(?!${CORTE_IDENTIFICADOR})${CARACTER_LINEA}){0,${max}}?`
 
 const FUENTE_CITA = [
   // El ECLI se toma entero, también si está mal escrito («…:1234-B»).
   'ECLI:[A-Z]{2}:[A-Z0-9]+(?:[:./-][A-Z0-9]+)*',
-  `ROJ:\\s*[A-Z]{2,5}(?:\\s+[A-Z]{1,4})?\\s+\\d+\\/\\d{4}${COLA_TOKEN}`,
+  `${FUENTE_PREFIJO_ROJ}[A-Z]{2,5}(?:\\s+[A-Z]{1,4})?\\s+\\d+\\/\\d{4}${COLA_TOKEN}`,
   // Abreviatura + (hasta 25 caracteres de lugar o «núm.») + número/año.
-  `\\b(?:${TRIBUNALES_ABREV})\\b[^\\n]{0,25}?\\d+\\/\\d{2,4}${COLA_TOKEN}`,
+  `\\b(?:${TRIBUNALES_ABREV})\\b(?:[^\\n]|${SALTO_SIMPLE}){0,25}?\\d+\\/\\d{2,4}${COLA_TOKEN}`,
   // Nombre desarrollado + identificador. Admite solo el año: un tribunal
   // nombrado junto a un año ya es una atribución concreta.
-  `(?:${TRIBUNAL_NOMBRE})${ventana(90)}(?:${ID_ESPECIFICO}|de\\s+\\d{4})`,
+  `(?:${TRIBUNAL_NOMBRE})${ventanaDeLinea(90)}(?:${ID_ESPECIFICO}|de\\s+\\d{4})`,
   // «sentencia … núm. N/AAAA» (el punto de «núm.» no cabe en la ventana genérica).
-  `(?:sentencia|auto)\\b${ventana(45)}(?:n[úu]m\\.?|n[ºo]\\.?)\\s*\\d+\\/\\d{2,4}`,
+  `(?:${RESOL_SENTENCIA})\\b${ventana(45)}(?:n[úu]m\\.?|n\\.?[ºo]\\.?)\\s*${NUMERO}\\/\\d{2,4}`,
   // Sustantivo de resolución + identificador específico, sin tribunal.
   // Aquí el año suelto NO basta: «la sentencia de divorcio de 2019» es el caso
   // del propio usuario, no una cita de doctrina.
-  `(?:${RESOL_NOUN})\\b${ventana(30)}(?:${ID_ESPECIFICO})`,
-  `(?:sentencia|auto|tribunal\\s+supremo|audiencia\\s+provincial|${TRIBUNALES_ABREV})\\b${ventana(45)}\\b\\d{1,2}\\s+de\\s+(?:${MESES})\\s+de\\s+\\d{4}`,
+  `(?:${RESOL_SENTENCIA})\\b${ventana(30)}(?:${ID_ESPECIFICO})`,
+  `(?:${RESOL_OTRA})\\b${ventanaDeLinea(30)}(?:${ID_ESPECIFICO})`,
+  `(?:${RESOL_SENTENCIA}|${TRIBUNALES_ABREV})\\b${ventana(45)}\\b\\d{1,2}\\s+de\\s+(?:${MESES})\\s+de\\s+\\d{4}`,
+  `(?:tribunal\\s+supremo|audiencia\\s+provincial)\\b${ventanaDeLinea(45)}\\b\\d{1,2}\\s+de\\s+(?:${MESES})\\s+de\\s+\\d{4}`,
   // Asunto del TJUE, con o sin la «C-».
-  'asunto\\s+(?:C[-‑]\\s*)?\\d+\\/\\d+',
+  'asunto\\s+(?:C[-\u2010\u2011]\\s*)?\\d+\\/\\d+',
   // Repertorios Aranzadi.
   '\\b(?:RJ|JUR|AC|RTC)\\s+\\d{4}\\/\\d+',
 ].join('|')
@@ -301,12 +335,39 @@ export function detectarCitas(texto) {
   return citasConPosicion(String(texto ?? '')).map(({ cita, indice }) => ({ cita, indice }))
 }
 
+/**
+ * Siguiente elemento de una lista de citas: «…, 99/2020», «… y 99/2020»,
+ * «…; núm. 99/2020». Solo se busca justo detrás de una cita. Cada espacio
+ * tiene un solo tramo que lo puede consumir: con dos que se solapan, una
+ * cita seguida de muchos espacios retrocede en tiempo cuadrático.
+ */
+const RE_SIGUIENTE_EN_LISTA = new RegExp(
+  `(?:[ \\t]*[)\\]])*(?:[ \\t]*[,;]\\s*|\\s+[ye]\\s+)(?:(?:la|las|el|los)\\s+)?` +
+    // «(?![0-9/])»: «, 12/05/2020» es una fecha, no el elemento «12/05».
+    `(?:n[úu]m\\.\\s*|n\\.?[ºo]\\.?\\s*)?${NUMERO}\\s*\\/\\s*\\d{2,4}(?![0-9/])`,
+  'iy',
+)
+const RE_NUMERO_EN_LISTA = new RegExp(`${NUMERO}\\s*\\/`, 'i')
+
 /** Citas del texto con el tramo `[indice, fin)` que ocupan en él. */
 function citasConPosicion(texto) {
   const re = new RegExp(FUENTE_CITA, 'gi')
   const fuera = []
+  let hasta = 0
   for (const m of texto.matchAll(re)) {
+    if (m.index < hasta) continue
     fuera.push({ cita: m[0].trim(), indice: m.index, fin: m.index + m[0].length })
+    hasta = m.index + m[0].length
+    // «las STS 1234/2021 y 99/2020»: cada número/año que sigue en la lista es
+    // otra resolución y se marca aparte.
+    RE_SIGUIENTE_EN_LISTA.lastIndex = hasta
+    let s
+    while ((s = RE_SIGUIENTE_EN_LISTA.exec(texto)) !== null) {
+      const inicio = s.index + s[0].search(RE_NUMERO_EN_LISTA)
+      hasta = s.index + s[0].length
+      fuera.push({ cita: texto.slice(inicio, hasta).trim(), indice: inicio, fin: hasta, enLista: true })
+      RE_SIGUIENTE_EN_LISTA.lastIndex = hasta
+    }
   }
   return fuera
 }
@@ -330,23 +391,434 @@ function citasConPosicion(texto) {
  * número/año, una fecha, «ECLI:» o «ROJ:»: ese resto puede ser otra
  * resolución. Los declarados con forma inválida se ignoran.
  *
+ * Una cita en prosa que lleva justo detrás, tras coma o entre paréntesis, un
+ * identificador declarado sigue en la lista, con `juntoA` (ese identificador):
+ * no está respaldada, pero probablemente es la misma resolución y basta con
+ * comprobar que lo es. Las demás no llevan `juntoA`.
+ *
  * @param {string} texto Texto redactado (el cuerpo real, no lo que el modelo diga de sí mismo).
  * @param {string[]} identificadoresDeclarados ECLIs o ROJs que sí se han comprobado.
- * @returns {Array<{ cita: string, indice: number }>} citas sin respaldo
+ * @returns {Array<{ cita: string, indice: number, juntoA?: string }>} citas sin respaldo
  */
 export function citasSinRespaldo(texto, identificadoresDeclarados = []) {
   return analizarCitas(texto, identificadoresDeclarados)
     .filter((c) => !c.respaldada)
-    .map(({ cita, indice }) => ({ cita, indice }))
+    .map(({ cita, indice, juntoA }) => (juntoA ? { cita, indice, juntoA } : { cita, indice }))
 }
+
+/**
+ * Hueco entre una cita en prosa y el identificador que la sigue para contar
+ * como «junto a»: espacios, una coma, «de 12 de mayo [de 2020]» y un paréntesis
+ * o corchete de apertura. Se mira sobre un tramo corto, nunca sobre el texto.
+ */
+const RE_HUECO_JUNTO = new RegExp(
+  `^[\\s,]*(?:de\\s+\\d{1,2}\\s+de\\s+(?:${MESES})(?:\\s+de\\s+\\d{4})?[\\s,]*)?[(\\[]?\\s*$`,
+  'i',
+)
+const MAX_HUECO_JUNTO = 60
+const RE_MARCA_IDENTIFICADOR = /ECLI:|ROJ[:\s]/i
+const RE_MARCA_DELANTE = /(?:ECLI:|ROJ(?::\s*|\s+))$/i
 
 /**
  * Cada cita del texto con los identificadores que contiene y si queda
  * respaldada por los declarados. Base de `citasSinRespaldo`.
  *
- * @returns {Array<{ cita: string, indice: number, ids: string[], respaldada: boolean }>}
+ * Una cita sin identificador propio que lleva justo detrás, pegado, tras coma
+ * o entre paréntesis, una cita respaldada («STS 123/2020, de 12 de mayo
+ * (ECLI:…)») sigue sin respaldo, pero lleva `juntoA` con ese identificador:
+ * es probable que sea la misma resolución y hay que comprobarlo. Nunca cuenta
+ * como respaldada: el número de sentencia y el del ECLI no tienen por qué
+ * coincidir, y el texto puede pegar el ECLI de otra.
+ *
+ * @returns {Array<{ cita: string, indice: number, ids: string[], respaldada: boolean, juntoA?: string }>}
  */
 function analizarCitas(texto, identificadoresDeclarados = []) {
+  const s = String(texto ?? '')
+  const citas = analizarCitasSueltas(s, identificadoresDeclarados)
+  for (let k = 0; k + 1 < citas.length; k++) {
+    const c = citas[k]
+    const siguiente = citas[k + 1]
+    // Un «ECLI:…» o «ROJ …» mal formado no es prosa: sigue siendo un
+    // identificador inválido, no una cita pendiente de asociar. El prefijo
+    // puede quedar fuera de la cita («ROJ: STS 12/20» se detecta como «STS 12/20»).
+    const marcado =
+      RE_MARCA_IDENTIFICADOR.test(c.cita) ||
+      RE_MARCA_DELANTE.test(s.slice(Math.max(0, c.indice - 12), c.indice))
+    // Tras una lista, el identificador puede ser de cualquiera de sus elementos.
+    if (c.respaldada || c.ids.length > 0 || !siguiente.respaldada || marcado || c.enLista) continue
+    const hueco = s.slice(c.fin, siguiente.indice)
+    if (hueco.length > MAX_HUECO_JUNTO || !RE_HUECO_JUNTO.test(hueco) || RE_DOBLE_SALTO.test(hueco)) continue
+    // El ámbar no tapa una contradicción comprobable: el año de la cita (y de
+    // la fecha del hueco) tiene que ser el del identificador, y el órgano, su
+    // sede y el tipo que nombre la cita, los suyos. Sin año, rojo.
+    const id = datosDeIdentificador(siguiente.ids[0])
+    const anios = aniosNombrados(c.cita + hueco)
+    const delante = s.slice(Math.max(0, c.indice - MAX_DELANTE), c.indice)
+    if (
+      id !== null &&
+      anios.length > 0 &&
+      anios.every((a) => anioCompatible(a, id)) &&
+      organosNombrados(c.cita, delante).every((o) => nombradoCompatible(o, id.codigo)) &&
+      tiposNombrados(c.cita).every((t) => id.tipo === null || t === id.tipo)
+    ) {
+      c.juntoA = siguiente.ids[0]
+      c.hueco = hueco
+    }
+  }
+  // Un mismo identificador no puede ser de dos resoluciones con número distinto, ni
+  // con fecha distinta: una de las dos lo lleva pegado por error, y no se sabe
+  // cuál. Un número y una fecha no se contradicen: la misma resolución tiene los dos.
+  // La fecha puede ir en el hueco: «STS 1/2021, de 3 de mayo de 2021 (ECLI:…)».
+  const porIdentificador = new Map()
+  for (const c of citas) {
+    if (!c.juntoA) continue
+    const clave = claveResolucion(c.juntoA)
+    if (!porIdentificador.has(clave)) porIdentificador.set(clave, [])
+    porIdentificador.get(clave).push(c)
+  }
+  for (const grupo of porIdentificador.values()) {
+    const referencias = grupo.map((c) => referenciaDeCita(`${c.cita} ${c.hueco}`))
+    const numeros = new Set(referencias.map((r) => r.numero).filter((v) => v !== null))
+    const dias = new Set(referencias.flatMap((r) => r.dias))
+    if (numeros.size > 1 || dias.size > 1) {
+      for (const c of grupo) delete c.juntoA
+    }
+  }
+  return citas.map(({ fin, enLista, hueco, ...c }) => c)
+}
+
+const RE_DOBLE_SALTO = /\n[ \t\r]*\n/
+const RE_FECHA_CORTA = /\b\d{1,2}[/.-]\d{1,2}[/.-](\d{4}|\d{2})(?!\d)/g
+const RE_ANIO_FECHA_LARGA = new RegExp(`(?:${MESES})\\s+(?:del?\\s+)?(\\d{4})(?!\\d)`, 'gi')
+const RE_NUMERO_ANIO = new RegExp(`${NUMERO}\\s*[/-]\\s*(\\d{4}|\\d{2})(?!\\d)`, 'g')
+
+// Guion normal, guion (U+2010) y guion duro (U+2011), que es el que pega un PDF.
+const RE_ASUNTO_ANIO = /\b[CTF]\s*[-\u2010\u2011]\s*\d{1,4}\s*\/\s*(\d{4}|\d{2})(?!\d)/gi
+const RE_ASUNTO_ORGANO = /\b([CTF])\s*[-\u2010\u2011]\s*\d{1,4}\s*\/\s*\d{2,4}(?!\d)/gi
+
+/**
+ * Años que nombra un tramo corto: asunto del TJUE, fecha corta, fecha larga y
+ * número/año. El de un asunto es el de su entrada, no el de la resolución.
+ */
+function aniosNombrados(tramo) {
+  const anios = []
+  const tomar = (asunto) => (_, a) => {
+    anios.push({ texto: a, asunto })
+    return ' '
+  }
+  tramo
+    .replace(RE_ASUNTO_ANIO, tomar(true))
+    .replace(RE_FECHA_CORTA, tomar(false))
+    .replace(RE_ANIO_FECHA_LARGA, tomar(false))
+    .replace(RE_NUMERO_ANIO, tomar(false))
+  return anios
+}
+
+/**
+ * Un asunto del TJUE no puede entrar después de su resolución; lo demás, mismo
+ * año. La excepción del asunto vale solo frente a un ECLI de la UE.
+ */
+function anioCompatible({ texto, asunto }, { anio, ue }) {
+  if (!asunto || !ue) return texto.length === 2 ? Number(texto) === anio % 100 : Number(texto) === anio
+  if (texto.length === 4) return Number(texto) <= anio
+  // «C-415/11»: el siglo del ECLI, o el anterior si cruza el cambio de siglo
+  // («C-450/99» resuelto en 2001); nunca un siglo entero de diferencia.
+  const entrada = anio - (anio % 100) + Number(texto)
+  return entrada <= anio || anio - (entrada - 100) <= 20
+}
+
+/**
+ * Año, órgano y tipo de un identificador. `codigo` es el código de órgano del
+ * ECLI español con su sede (`TS`, `TSJCAT`, `APM`), el de un ROJ pasado a esa
+ * forma, o `PAÍS:ÓRGANO` fuera de España (`EU:C`, `CE:ECHR`). `tipo` es `A`
+ * (auto: ECLI español acabado en «A» o ROJ de auto), `S` o `null` si el
+ * identificador no lo dice (un ECLI de la UE).
+ */
+function datosDeIdentificador(id) {
+  const e = parseEcli(id)
+  if (e) {
+    const es = e.pais === 'ES'
+    return {
+      anio: e.anio,
+      ue: e.pais === 'EU',
+      codigo: es ? e.tribunal : `${e.pais}:${e.tribunal}`,
+      tipo: es ? (e.numero.endsWith('A') ? 'A' : 'S') : null,
+    }
+  }
+  const r = parseRoj(id)
+  if (!r) return null
+  return { anio: r.anio, ue: false, codigo: r.tribunal.slice(1) + (r.sede ?? ''), tipo: r.tribunal[0] }
+}
+
+const ORGANOS_ABREVIATURA = ['TS', 'AN', 'TC', 'TSJ', ...ORGANOS_PROVINCIALES.split('|'), 'JS']
+// Mayúsculas exactas dentro de la cita: «San Sebastián» no es una SAN. La
+// abreviatura con la que empieza la cita se detectó sin distinguir mayúsculas
+// («la sts 99/2021») y se lee igual.
+const RE_ABREVIATURA_EN_CITA = new RegExp(`\\b(?:${TRIBUNALES_ABREV})\\b`, 'g')
+const RE_ABREVIATURA_INICIAL = new RegExp(`^(?:${TRIBUNALES_ABREV})\\b`, 'i')
+
+/** Órgano y tipo de una abreviatura: «STS» → TS/S, «AATS» → TS/A, «AAP» → AP/A. */
+function organoDeAbreviatura(abreviatura) {
+  if (abreviatura === 'STJUE' || abreviatura === 'STSJUE') return { organo: 'EU:C', tipo: 'S' }
+  if (abreviatura === 'STEDH') return { organo: 'CE:ECHR', tipo: 'S' }
+  const tipo = abreviatura[0]
+  let organo = abreviatura.slice(1)
+  // Plural: «SSTS», «AAAP» repiten la letra del tipo.
+  if (!ORGANOS_ABREVIATURA.includes(organo) && organo[0] === tipo) organo = organo.slice(1)
+  return { organo, tipo }
+}
+
+/**
+ * Nombres de órgano en prosa; las siglas, solo en mayúsculas (salvo si abren la
+ * cita: `RE_SIGLA_INICIAL`). «El alto tribunal» es el Supremo, el Constitucional
+ * o un tribunal europeo según quién escriba: descarta la AN, un TSJ, una AP o un
+ * juzgado, no elige entre aquellos.
+ */
+const ALTO_TRIBUNAL = ['TS', 'TC', 'EU:C', 'CE:ECHR']
+const ORGANOS_POR_NOMBRE = [
+  // «el Supremo», «del Supremo», «al Supremo»: el artículo, también contraído.
+  [/tribunal\s+supremo|\b(?:d?el|al)\s+supremo\b/gi, ['TS']],
+  [/\bTS\b/g, ['TS']],
+  [/tribunal\s+constitucional|\b(?:d?el|al)\s+constitucional\b/gi, ['TC']],
+  [/\bTC\b/g, ['TC']],
+  [/tribunal\s+superior\s+de\s+justicia/gi, ['TSJ']],
+  [/\bTSJ\b/g, ['TSJ']],
+  [/audiencia\s+provincial/gi, ['AP']],
+  [/\bAP\b/g, ['AP']],
+  [/audiencia\s+nacional/gi, ['AN']],
+  [/\bAN\b/g, ['AN']],
+  [/tribunal\s+de\s+justicia\s+de\s+la\s+uni[óo]n/gi, ['EU:C']],
+  [/\bTJUE\b|\bTJCE\b/g, ['EU:C']],
+  [/tribunal\s+general/gi, ['EU:T']],
+  [/tribunal\s+europeo\s+de\s+derechos\s+humanos/gi, ['CE:ECHR']],
+  [/\bTEDH\b/g, ['CE:ECHR']],
+  [/\balto\s+tribunal\b/gi, ALTO_TRIBUNAL],
+]
+const SIGLAS = { TS: ['TS'], TC: ['TC'], TSJ: ['TSJ'], TJUE: ['EU:C'], TJCE: ['EU:C'], TEDH: ['CE:ECHR'] }
+const RE_SIGLA_INICIAL = /^(?:TSJ|TS|TC|TJUE|TJCE|TEDH)\b/i
+/**
+ * Sigla justo delante de la cita, que empieza en «sentencia» o «auto»: «la AN,
+ * en sentencia 9/2021», «la AP de Madrid, en su sentencia 5/2020». Se mira en un
+ * tramo corto (`MAX_DELANTE`), nunca en el texto.
+ */
+const RE_ORGANO_DELANTE = /\b(AN|AP)\b([^\n\d,;.()]{0,30}),?\s+en\s+(?:su\s+)?$/
+const MAX_DELANTE = 45
+
+/*
+ * Lugares que nombran la sede de una AP (y de un juzgado) o de un TSJ. Los
+ * códigos son los de `SEDES_PROVINCIA` y `SEDES_TSJ`, de la tabla oficial del
+ * coordinador ECLI. Cada provincia lleva su código de AP, su TSJ y sus nombres
+ * sin tildes ni mayúsculas (los cooficiales, los antiguos y la capital si la AP
+ * se nombra también por ella). La sección de la AP de Cádiz en Ceuta y la de
+ * Málaga en Melilla publican como `SAP CE` y `SAP ML`; los asuntos de Ceuta y
+ * Melilla en el TSJ salen como `STSJ AND` (TSJ de Andalucía, Ceuta y Melilla).
+ */
+const PROVINCIAS = [
+  ['VI', 'PV', 'alava|araba|araba alava|alava araba|vitoria|gasteiz|vitoria gasteiz'],
+  ['AB', 'CLM', 'albacete'],
+  ['A', 'CV', 'alicante|alacant'],
+  ['AL', 'AND', 'almeria'],
+  ['AV', 'CL', 'avila'],
+  ['BA', 'EXT', 'badajoz'],
+  ['IB', 'BAL', 'illes balears|islas baleares|baleares|balears|palma|palma de mallorca'],
+  ['B', 'CAT', 'barcelona'],
+  ['BU', 'CL', 'burgos'],
+  ['CC', 'EXT', 'caceres'],
+  [['CA', 'CE'], 'AND', 'cadiz'],
+  ['CS', 'CV', 'castellon|castello|castellon de la plana|castello de la plana'],
+  ['CR', 'CLM', 'ciudad real'],
+  ['CO', 'AND', 'cordoba'],
+  ['C', 'GAL', 'a coruna|la coruna|coruna'],
+  ['CU', 'CLM', 'cuenca'],
+  ['GI', 'CAT', 'girona|gerona'],
+  ['GR', 'AND', 'granada'],
+  ['GU', 'CLM', 'guadalajara'],
+  ['SS', 'PV', 'gipuzkoa|guipuzcoa|san sebastian|donostia|donostia san sebastian'],
+  ['H', 'AND', 'huelva'],
+  ['HU', 'AR', 'huesca'],
+  ['J', 'AND', 'jaen'],
+  ['LE', 'CL', 'leon'],
+  ['L', 'CAT', 'lleida|lerida'],
+  ['LO', 'LR', 'la rioja|rioja|logrono'],
+  ['LU', 'GAL', 'lugo'],
+  ['M', 'M', 'madrid|comunidad de madrid'],
+  [['MA', 'ML'], 'AND', 'malaga'],
+  ['MU', 'MU', 'murcia|region de murcia'],
+  ['NA', 'NA', 'navarra|nafarroa|comunidad foral de navarra|pamplona|iruna|iruna pamplona'],
+  ['OU', 'GAL', 'ourense|orense'],
+  ['O', 'AS', 'asturias|principado de asturias|oviedo'],
+  ['P', 'CL', 'palencia'],
+  ['GC', 'ICAN', 'las palmas|las palmas de gran canaria|gran canaria'],
+  ['PO', 'GAL', 'pontevedra'],
+  ['SA', 'CL', 'salamanca'],
+  ['TF', 'ICAN', 'santa cruz de tenerife|tenerife'],
+  ['S', 'CANT', 'cantabria|santander'],
+  ['SG', 'CL', 'segovia'],
+  ['SE', 'AND', 'sevilla'],
+  ['SO', 'CL', 'soria'],
+  ['T', 'CAT', 'tarragona'],
+  ['TE', 'AR', 'teruel'],
+  ['TO', 'CLM', 'toledo'],
+  ['V', 'CV', 'valencia'],
+  ['VA', 'CL', 'valladolid'],
+  ['BI', 'PV', 'bizkaia|vizcaya|bilbao'],
+  ['ZA', 'CL', 'zamora'],
+  ['Z', 'AR', 'zaragoza'],
+  ['CE', ['AND', 'CE'], 'ceuta'],
+  ['ML', ['AND', 'ML'], 'melilla'],
+]
+/** Comunidades que no son también el nombre de una provincia. */
+const COMUNIDADES = [
+  ['AND', 'andalucia'],
+  ['AR', 'aragon'],
+  ['ICAN', 'canarias|islas canarias'],
+  ['CL', 'castilla y leon|castilla leon'],
+  ['CLM', 'castilla la mancha'],
+  ['CAT', 'cataluna|catalunya'],
+  ['CV', 'comunidad valenciana|comunitat valenciana'],
+  ['EXT', 'extremadura'],
+  ['GAL', 'galicia'],
+  ['PV', 'pais vasco|euskadi'],
+]
+const comoLista = (x) => (Array.isArray(x) ? x : [x])
+const LUGARES_PROVINCIA = new Map()
+const LUGARES_TSJ = new Map()
+for (const [ap, tsj, nombres] of PROVINCIAS) {
+  for (const n of nombres.split('|')) {
+    LUGARES_PROVINCIA.set(n, comoLista(ap))
+    LUGARES_TSJ.set(n, comoLista(tsj))
+  }
+}
+for (const [tsj, nombres] of COMUNIDADES) for (const n of nombres.split('|')) LUGARES_TSJ.set(n, [tsj])
+const MAX_PALABRAS_LUGAR = 5
+// Tras el órgano: «de Madrid», «Madrid», «de Andalucía (Sevilla)»; corta en la
+// primera cifra, coma o punto.
+const MAX_TRAS_ORGANO = 50
+const RE_FIN_LUGAR = /[\d,;.\n]/
+
+/**
+ * Sedes que nombra el tramo que sigue a un órgano con sede: una lista de
+ * conjuntos de códigos, uno por lugar reconocido. Busca en una tabla, palabra a
+ * palabra y por el nombre más largo, sobre un tramo de `MAX_TRAS_ORGANO`
+ * caracteres: el coste no depende del número de lugares.
+ */
+function sedesTras(tramo, organo) {
+  const lugares = organo === 'TSJ' ? LUGARES_TSJ : ORGANOS_PROVINCIALES.split('|').includes(organo) ? LUGARES_PROVINCIA : null
+  if (!lugares) return []
+  let t = tramo.slice(0, MAX_TRAS_ORGANO)
+  const corte = t.search(RE_FIN_LUGAR)
+  if (corte >= 0) t = t.slice(0, corte)
+  const palabras = t
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean)
+  const sedes = []
+  for (let i = 0; i < palabras.length; i++) {
+    for (let n = Math.min(MAX_PALABRAS_LUGAR, palabras.length - i); n > 0; n--) {
+      const codigos = lugares.get(palabras.slice(i, i + n).join(' '))
+      if (codigos) {
+        sedes.push(codigos)
+        i += n - 1
+        break
+      }
+    }
+  }
+  return sedes
+}
+
+/**
+ * Órganos que nombra una cita (abreviatura, nombre, sigla o asunto del TJUE) y
+ * la sigla justo delante de ella. Cada uno con los códigos que admite y las
+ * sedes que nombra detrás.
+ */
+function organosNombrados(cita, delante = '') {
+  const nombrados = []
+  const anotar = (opciones, tras) => nombrados.push({ opciones, sedes: sedesTras(tras, opciones[0]) })
+  const inicial = cita.match(RE_ABREVIATURA_INICIAL)
+  if (inicial) anotar([organoDeAbreviatura(inicial[0].toUpperCase()).organo], cita.slice(inicial[0].length))
+  for (const m of cita.matchAll(RE_ABREVIATURA_EN_CITA)) {
+    anotar([organoDeAbreviatura(m[0]).organo], cita.slice(m.index + m[0].length))
+  }
+  const sigla = cita.match(RE_SIGLA_INICIAL)
+  if (sigla) anotar(SIGLAS[sigla[0].toUpperCase()], cita.slice(sigla[0].length))
+  for (const [re, opciones] of ORGANOS_POR_NOMBRE) {
+    for (const m of cita.matchAll(re)) anotar(opciones, cita.slice(m.index + m[0].length))
+  }
+  for (const m of cita.matchAll(RE_ASUNTO_ORGANO)) anotar([`EU:${m[1].toUpperCase()}`], '')
+  const previo = delante.match(RE_ORGANO_DELANTE)
+  if (previo) anotar([previo[1]], previo[2])
+  return nombrados
+}
+
+/** Tipos que nombra una cita: `A` (auto) o `S` (sentencia). */
+function tiposNombrados(cita) {
+  const tipos = new Set()
+  const inicial = cita.match(RE_ABREVIATURA_INICIAL)
+  if (inicial) tipos.add(organoDeAbreviatura(inicial[0].toUpperCase()).tipo)
+  for (const m of cita.matchAll(RE_ABREVIATURA_EN_CITA)) tipos.add(organoDeAbreviatura(m[0]).tipo)
+  // «autos» en plural es el procedimiento («dictada en autos 123/2021»), como en RESOL_SENTENCIA.
+  if (/\bauto\b/i.test(cita)) tipos.add('A')
+  if (/\bsentencias?\b/i.test(cita)) tipos.add('S')
+  return [...tipos]
+}
+
+/**
+ * ¿El órgano de la cita es el del identificador? TS, AN y TC, exactos; un TSJ,
+ * una AP o un juzgado, con su sede o sin ella; fuera de España, exacto.
+ */
+function organoCompatible(organo, codigo) {
+  if (organo.includes(':') || ORGANOS_SIN_SEDE.split('|').includes(organo)) return codigo === organo
+  if (!codigo.startsWith(organo)) return false
+  const sede = codigo.slice(organo.length)
+  return sede === '' || (organo === 'TSJ' ? SEDES_TSJ : SEDES_PROVINCIA).split('|').includes(sede)
+}
+
+/**
+ * ¿Lo que nombra la cita cabe en el identificador? Alguno de los órganos que
+ * admite, y cada sede que nombra, la del identificador. Sin sede en el
+ * identificador, o sin lugar reconocido en la cita, no hay nada que comparar.
+ */
+function nombradoCompatible({ opciones, sedes }, codigo) {
+  return opciones.some((organo) => {
+    if (!organoCompatible(organo, codigo)) return false
+    const sede = codigo.slice(organo.length)
+    return sede === '' || organo.includes(':') || sedes.every((codigos) => codigos.includes(sede))
+  })
+}
+
+// Los mismos separadores que acepta ID_ESPECIFICO: «1/2021», «1 / 2021», «1-2021».
+const RE_NUMERO_CITA = /(?<!\d)(\d+)\s*[/-]\s*(\d+)/
+const RE_DIA_MES = new RegExp(`(?<!\\d)(\\d{1,2})\\s+de\\s+(${MESES})\\b`, 'gi')
+const RE_FECHA_CORTA_CITA = /(?<!\d)(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(?:\d{4}|\d{2})(?!\d)/g
+const NOMBRES_MES = MESES.split('|')
+
+/**
+ * Número («99/21») y días con su mes («3 mayo») de una cita, para ver si dos
+ * citas nombran la misma resolución. Solo cuentan el número con su año y la
+ * fecha, larga o corta («04/05/2021» es «4 mayo»): la sala, la sección o un
+ * ordinal sueltos no son ni una cosa ni otra. El año de la fecha ya se ha
+ * comparado con el identificador.
+ */
+function referenciaDeCita(cita) {
+  const dias = []
+  // La fecha corta sale antes que el número: «04/05/2021» no es la resolución 04/05.
+  const sinFechaCorta = cita.replace(RE_FECHA_CORTA_CITA, (_, dia, mes) => {
+    const nombre = NOMBRES_MES[Number(mes) - 1]
+    if (nombre) dias.push(`${Number(dia)} ${nombre}`)
+    return ' '
+  })
+  for (const m of cita.matchAll(RE_DIA_MES)) dias.push(`${Number(m[1])} ${m[2].toLowerCase()}`)
+  const m = sinFechaCorta.replace(/(\d)\.(?=\d{3})/g, '$1').match(RE_NUMERO_CITA)
+  // «99/21» y «99/2021» son la misma: las citas que se comparan ya tienen un año
+  // compatible con el mismo identificador, así que basta con sus dos últimas cifras.
+  // «099/2021» es la 99/2021: el cero delante no cambia el número.
+  const numero = m ? `${m[1].replace(/^0+(?=\d)/, '')}/${m[2].length === 4 ? m[2].slice(2) : m[2]}` : null
+  return { numero, dias }
+}
+
+function analizarCitasSueltas(texto, identificadoresDeclarados) {
   const s = String(texto ?? '')
   const declarados = new Set(
     identificadoresDeclarados.map(claveResolucion).filter((clave) => clave !== null),
@@ -371,8 +843,15 @@ function analizarCitas(texto, identificadoresDeclarados = []) {
       propios.length > 0 &&
       propios.every((i) => declarados.has(claveResolucion(i.id))) &&
       !RE_ID_ESPECIFICO.test(resto) &&
-      !/ECLI:|ROJ:/i.test(resto)
-    return { cita: c.cita, indice: c.indice, ids: propios.map((i) => i.id), respaldada }
+      !/ECLI:|ROJ[:\s]/i.test(resto)
+    return {
+      cita: c.cita,
+      indice: c.indice,
+      fin: c.fin,
+      enLista: c.enLista === true,
+      ids: propios.map((i) => i.id),
+      respaldada,
+    }
   })
 }
 // ═══ FIN SINCRONIZADO CON src/index.js ═══
@@ -398,6 +877,14 @@ export const MAX_DECLARADOS = 20000
 /** Aclaración que acompaña a todo resultado de forma. */
 export const AVISO_FORMA = 'Solo la forma: no comprueba que la resolución exista.'
 
+/** Por qué no respalda nada una cita «STS N/AAAA» del texto, aunque se declare ese ROJ. */
+export const MOTIVO_NUMERO =
+  'En el texto, «STS N/AAAA» sin «ROJ:» es el número de sentencia, no el ROJ: ' +
+  'escribe junto a la cita su ROJ («ROJ: STS …») o su ECLI.'
+
+/** Rótulo de una cita en prosa con un identificador declarado justo detrás. */
+export const ROTULO_JUNTO = 'Junto a un identificador declarado: comprueba que es la misma'
+
 /** Acompaña a todo resumen sin citas pendientes: el detector no lo ve todo. */
 export const AVISO_DETECTOR = 'Puede haber citas que el detector no reconoce.'
 
@@ -409,19 +896,34 @@ export const EJEMPLO_BORRADOR =
 
 export const EJEMPLO_DECLARADOS = 'ROJ: STS 1234/2021, ECLI:ES:TS:2021:1234'
 
-/** Separa la lista opcional de identificadores comprobados por comas, punto y coma o saltos de línea. */
+/**
+ * Separa la lista opcional de identificadores comprobados por comas, punto y
+ * coma o saltos de línea. En esta lista no hay prosa: `STS 1234/2021` solo puede
+ * ser el ROJ, así que se lee como `ROJ: STS 1234/2021`.
+ */
 export function dividirIdentificadores(entrada) {
+  return trozosDeclarados(entrada).map(comoRojDeclarado)
+}
+
+function trozosDeclarados(entrada) {
   return String(entrada ?? '')
     .split(/[\n,;]+/)
     .map((s) => quitarCierreFinal(s.trim()).trim())
     .filter(Boolean)
 }
 
+/** `STS 1234/2021` declarado → `ROJ: STS 1234/2021`; lo demás, igual. */
+function comoRojDeclarado(s) {
+  if (!RE_NUMERO_DE_SENTENCIA.test(s)) return s
+  const conPrefijo = `ROJ: ${s}`
+  return esRoj(conPrefijo) ? conPrefijo : s
+}
+
 // Los candidatos se toman con todo lo que lleven pegado ([A-Z0-9/-]): así
 // «STS 1234/20212» o «ECLI:ES:TS:2021:1234-B» se registran enteros y salen como
 // forma incorrecta, nunca como su prefijo válido.
 const RE_CANDIDATO_ECLI_TEXTO = /\bECLI:[A-Z0-9]+(?:[:./-][A-Z0-9]+)*/gi
-const RE_CANDIDATO_ROJ_EXPLICITO = /\bROJ:\s*[A-Z]{1,8}(?:\s+[A-Z]{1,4})?\s+\d+\/[0-9A-Z/-]+/gi
+const RE_CANDIDATO_ROJ_EXPLICITO = /\bROJ(?::\s*|\s+)[A-Z]{1,8}(?:\s+[A-Z]{1,4})?\s+\d+\/[0-9A-Z/-]+/gi
 // Sin la bandera «i»: en prosa, «de» tras «STS» no es una sede.
 const RE_CANDIDATO_ROJ_ABREV =
   /\b[SA](?:TS|AN|TC|TSJ|AP|JPII|JPI|JI|JSO|JCA|JM|JVM|JP|JVP|JME|JF)(?:\s+[A-Z]{1,4})?\s+\d+\/[0-9A-Za-z/-]+/g
@@ -498,6 +1000,7 @@ export function extraerIdentificadores(texto, declaradosRaw = '') {
       desglose: datosEcli || datosRoj || null,
       enTexto: origen === 'texto',
       declarado: origen === 'declarado',
+      leidoComoRoj: false,
       respalda: false,
       enlaces,
     })
@@ -509,8 +1012,10 @@ export function extraerIdentificadores(texto, declaradosRaw = '') {
     if (!RE_NUMERO_DE_SENTENCIA.test(m[0])) registrar(m[0], 'texto')
   }
   for (const id of identificadoresEnTexto(cuerpo)) registrar(id, 'texto')
-  for (const decl of dividirIdentificadores(declaradosRaw)) {
+  for (const trozo of trozosDeclarados(declaradosRaw)) {
+    const decl = comoRojDeclarado(trozo)
     registrar(decl, 'declarado')
+    if (decl !== trozo) mapa.get(normalizarIdentificador(decl)).leidoComoRoj = true
   }
 
   return Array.from(mapa.values())
@@ -521,7 +1026,16 @@ export function extraerIdentificadores(texto, declaradosRaw = '') {
  */
 export function analizarBorrador(texto, declaradosRaw = '') {
   const analizadas = analizarCitas(texto, dividirIdentificadores(declaradosRaw))
-  const citas = analizadas.map(({ cita, indice, respaldada }) => ({ cita, indice, respaldada }))
+  const citas = analizadas.map(({ cita, indice, ids, respaldada, juntoA }) => ({
+    cita,
+    indice,
+    respaldada,
+    juntoA: juntoA ?? null,
+    motivo:
+      !respaldada && !juntoA && ids.length === 0 && RE_NUMERO_DE_SENTENCIA.test(cita)
+        ? MOTIVO_NUMERO
+        : null,
+  }))
 
   // Claves de resolución que de verdad respaldan alguna cita del texto.
   const clavesQueRespaldan = new Set()
@@ -539,7 +1053,8 @@ export function analizarBorrador(texto, declaradosRaw = '') {
   return {
     citas,
     totalCitas: citas.length,
-    totalSinRespaldo: citas.filter((c) => !c.respaldada).length,
+    totalSinRespaldo: citas.filter((c) => !c.respaldada && !c.juntoA).length,
+    totalJunto: citas.filter((c) => c.juntoA).length,
     identificadores,
   }
 }
@@ -577,9 +1092,10 @@ function claseIdentificador(item) {
   return item.respalda ? 'verif-item ok' : 'verif-item'
 }
 
-function describirOrigen(item) {
-  if (item.enTexto && item.declarado) return 'en texto y declarado como comprobado'
-  if (item.declarado) return 'declarado como comprobado'
+export function describirOrigen(item) {
+  const leido = item.leidoComoRoj ? ' (sin «ROJ:», leído como ROJ)' : ''
+  if (item.enTexto && item.declarado) return `en texto y declarado como comprobado${leido}`
+  if (item.declarado) return `declarado como comprobado${leido}`
   return 'en texto'
 }
 
@@ -630,20 +1146,33 @@ export function montarVerificador(
     resumenEl.className =
       resultado.totalSinRespaldo > 0
         ? 'verif-summary alerta'
-        : resultado.totalCitas > 0
-          ? 'verif-summary ok'
-          : 'verif-summary neutro'
+        : resultado.totalJunto > 0
+          ? 'verif-summary aviso'
+          : resultado.totalCitas > 0
+            ? 'verif-summary ok'
+            : 'verif-summary neutro'
 
+    const detectadas = `${resultado.totalCitas} ${
+      resultado.totalCitas === 1 ? 'cita detectada' : 'citas detectadas'
+    }`
     if (resultado.totalCitas === 0) {
       resumenEl.textContent = `0 citas de jurisprudencia detectadas en el borrador. ${AVISO_DETECTOR}`
-    } else if (resultado.totalSinRespaldo === 0) {
-      resumenEl.textContent = `${resultado.totalCitas} ${
-        resultado.totalCitas === 1 ? 'cita detectada' : 'citas detectadas'
-      } · Todas las detectadas cuentan con respaldo declarado. ${AVISO_DETECTOR}`
+    } else if (resultado.totalSinRespaldo === 0 && resultado.totalJunto === 0) {
+      resumenEl.textContent = `${detectadas} · Todas las detectadas cuentan con respaldo declarado. ${AVISO_DETECTOR}`
     } else {
-      resumenEl.textContent = `${resultado.totalCitas} ${
-        resultado.totalCitas === 1 ? 'cita detectada' : 'citas detectadas'
-      } · ${resultado.totalSinRespaldo} sin respaldo verificable.`
+      const partes = [detectadas]
+      if (resultado.totalSinRespaldo > 0) {
+        partes.push(`${resultado.totalSinRespaldo} sin respaldo verificable`)
+      }
+      if (resultado.totalJunto > 0) {
+        partes.push(
+          `${resultado.totalJunto} junto a un identificador declarado: comprueba que ${
+            resultado.totalJunto === 1 ? 'es la misma' : 'son las mismas'
+          }`,
+        )
+      }
+      resumenEl.textContent = `${partes.join(' · ')}.`
+      if (resultado.totalSinRespaldo === 0) resumenEl.textContent += ` ${AVISO_DETECTOR}`
     }
     if (avisos.length > 0) resumenEl.textContent += ` ${avisos.join(' ')}`
 
@@ -654,17 +1183,18 @@ export function montarVerificador(
       )
     } else {
       for (const item of resultado.citas) {
-        const li = crearElemento(
-          doc,
-          'li',
-          item.respaldada ? 'verif-item ok' : 'verif-item alerta',
-        )
+        const estado = item.respaldada ? 'ok' : item.juntoA ? 'aviso' : 'alerta'
+        const li = crearElemento(doc, 'li', `verif-item ${estado}`)
         const cab = crearElemento(doc, 'div', 'verif-item-head')
         const badge = crearElemento(
           doc,
           'span',
-          item.respaldada ? 'badge ok' : 'badge alerta',
-          item.respaldada ? 'Respaldada' : 'Sin respaldo verificable',
+          `badge ${estado}`,
+          item.respaldada
+            ? 'Respaldada'
+            : item.juntoA
+              ? ROTULO_JUNTO
+              : 'Sin respaldo verificable',
         )
         const pos = crearElemento(doc, 'span', 'verif-meta', `pos. ${item.indice}`)
         cab.appendChild(badge)
@@ -673,6 +1203,17 @@ export function montarVerificador(
         const citaTexto = crearElemento(doc, 'code', 'verif-quote', item.cita)
         li.appendChild(cab)
         li.appendChild(citaTexto)
+        if (item.juntoA) {
+          li.appendChild(
+            crearElemento(
+              doc,
+              'p',
+              'verif-meta',
+              `Va junto a ${item.juntoA}. No cuenta como respaldada: el número o la fecha de la cita no se contrastan con ese identificador.`,
+            ),
+          )
+        }
+        if (item.motivo) li.appendChild(crearElemento(doc, 'p', 'verif-meta', item.motivo))
         nodosCitas.push(li)
       }
     }

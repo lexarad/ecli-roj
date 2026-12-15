@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { runInNewContext } from 'node:vm'
 
 import * as pkg from '../src/index.js'
 import * as web from '../docs/verificador.js'
@@ -299,17 +300,42 @@ test('el verde de un identificador exige que esté declarado y respalde una cita
   )
 })
 
-test('un número de sentencia sin «ROJ:» ni sede no se lista ni respalda como ROJ', () => {
+test('un número de sentencia del texto no se lista ni queda respaldado, aunque se declare ese ROJ', () => {
   const res = web.analizarBorrador(
     'Como declara la STS 123/2020, de 12 de mayo, el plazo es de caducidad.',
     'STS 123/2020, ECLI:ES:TS:2020:123',
   )
   assert.equal(res.totalSinRespaldo, 1)
   assert.ok(!res.identificadores.some((i) => i.enTexto && /STS 123/.test(i.id)))
-  const corto = res.identificadores.find((i) => i.id === 'STS 123/2020')
-  assert.equal(corto.valido, false)
+  // En los declarados no hay prosa: «STS 123/2020» se lee como ROJ…
+  const corto = res.identificadores.find((i) => i.id === 'ROJ: STS 123/2020')
+  assert.equal(corto.valido, true)
+  assert.equal(corto.leidoComoRoj, true)
+  assert.match(web.describirOrigen(corto), /leído como ROJ/)
+  // …pero no respalda la cita en prosa, y la página dice por qué.
   assert.equal(corto.respalda, false)
-  assert.match(web.describirDesglose(corto), /número de sentencia, no un ROJ/)
+  assert.equal(res.citas[0].motivo, web.MOTIVO_NUMERO)
+  // Fuera del campo de declarados sigue siendo un número de sentencia.
+  assert.match(
+    web.describirDesglose({ id: 'STS 123/2020', valido: false }),
+    /número de sentencia, no un ROJ/,
+  )
+})
+
+test('N1: «STS N/AAAA» declarado respalda «ROJ: STS N/AAAA» del texto', () => {
+  // Entrada de la verificación del 15/12: las dos entradas se fundían y la cita salía sin respaldo.
+  const res = web.analizarBorrador('Véase ROJ: STS 1234/2021.', 'STS 1234/2021')
+  assert.equal(res.totalSinRespaldo, 0)
+  assert.equal(res.identificadores.length, 1)
+  const id = res.identificadores[0]
+  assert.equal(id.enTexto && id.declarado && id.respalda, true)
+  assert.deepEqual(web.dividirIdentificadores('STS 1234/2021; SAP 55/2018; Ley 39/2015'), [
+    'ROJ: STS 1234/2021',
+    'ROJ: SAP 55/2018',
+    'Ley 39/2015',
+  ])
+  // La biblioteca no cambia: allí el declarado «STS 1234/2021» no es ROJ.
+  assert.equal(pkg.citasSinRespaldo('Véase ROJ: STS 1234/2021.', ['STS 1234/2021']).length, 1)
 })
 
 test('un identificador declarado con punto final respalda igual que sin él', () => {
@@ -349,6 +375,85 @@ test('la página no dice «Todas cuentan con respaldo» si una cita va escondida
   ids['borrador-texto'].disparar('input')
   reloj.avanzar()
   assert.equal(ids['verificador-resumen'].textContent, '2 citas detectadas · 1 sin respaldo verificable.')
+})
+
+test('tercer estado: rótulo, color y recuento aparte, sin contar como respaldada', () => {
+  const { ids, reloj } = montarFalso()
+  ids['borrador-texto'].value =
+    'La STS 123/2020, de 12 de mayo (ECLI:ES:TS:2020:1234), fija el plazo.'
+  ids['borrador-declarados'].value = 'ECLI:ES:TS:2020:1234'
+  ids['borrador-texto'].disparar('input')
+  reloj.avanzar()
+  assert.equal(ids['verificador-resumen'].className, 'verif-summary aviso')
+  assert.equal(
+    ids['verificador-resumen'].textContent,
+    `2 citas detectadas · 1 junto a un identificador declarado: comprueba que es la misma. ${web.AVISO_DETECTOR}`,
+  )
+  const [prosa, ecli] = ids['verificador-citas'].children
+  assert.equal(prosa.className, 'verif-item aviso')
+  assert.ok(todosLosTextos(prosa).includes(web.ROTULO_JUNTO))
+  assert.ok(todosLosTextos(prosa).some((t) => /Va junto a ECLI:ES:TS:2020:1234\. No cuenta como respaldada/.test(t)))
+  assert.equal(ecli.className, 'verif-item ok')
+
+  // Con otra cita sin respaldo, el resumen sigue en rojo y cuenta las dos cosas.
+  ids['borrador-texto'].value += ' Y la sentencia 99/2020 también.'
+  ids['borrador-texto'].disparar('input')
+  reloj.avanzar()
+  assert.equal(ids['verificador-resumen'].className, 'verif-summary alerta')
+  assert.equal(
+    ids['verificador-resumen'].textContent,
+    '3 citas detectadas · 1 sin respaldo verificable · 1 junto a un identificador declarado: comprueba que es la misma.',
+  )
+  const res = web.analizarBorrador(ids['borrador-texto'].value, 'ECLI:ES:TS:2020:1234')
+  assert.equal(res.citas.filter((c) => c.respaldada).length, 1)
+})
+
+test('el campo de texto a 100.000 caracteres se analiza en tiempo lineal', () => {
+  const frase =
+    'La STS 123/2020, de 12 de mayo (ECLI:ES:TS:2020:1234), y las SSTS 1/2020 y 2/2020; ' +
+    'el Tribunal Supremo, Sala 1.ª, en su sentencia n.º 1.234/2021\n(Roj STS 5/2020). '
+  const texto = frase.repeat(Math.ceil(web.MAX_TEXTO / frase.length)).slice(0, web.MAX_TEXTO)
+  const t0 = performance.now()
+  const res = web.analizarBorrador(texto, 'ECLI:ES:TS:2020:1234, STS 5/2020')
+  const ms = performance.now() - t0
+  assert.ok(res.totalCitas > 1000)
+  assert.ok(ms < 2000, `analizarBorrador tardó ${ms.toFixed(0)} ms`)
+})
+
+test('el campo de texto con una cita y 99 000 espacios se analiza en tiempo lineal', () => {
+  const t0 = performance.now()
+  const res = web.analizarBorrador(`STS 1/2020${' '.repeat(99000)}texto`, '')
+  const ms = performance.now() - t0
+  assert.equal(res.totalCitas, 1)
+  assert.ok(ms < 500, `analizarBorrador tardó ${ms.toFixed(0)} ms`)
+})
+
+test('en la página, un año que contradice al identificador sale en rojo, no en ámbar', () => {
+  const res = web.analizarBorrador('La STS 99/2015 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234')
+  assert.equal(res.totalSinRespaldo, 1)
+  assert.equal(res.totalJunto, 0)
+  assert.equal(res.citas[0].juntoA, null)
+})
+
+test('en la página, un órgano, una sede o un tipo que contradicen al identificador salen en rojo', () => {
+  for (const [t, d] of [
+    ['La STS 99/2021 (ECLI:ES:AN:2021:1234) dice X.', 'ECLI:ES:AN:2021:1234'],
+    ['La STS 99/2021 (ECLI:ES:TS:2021:1234A) dice X.', 'ECLI:ES:TS:2021:1234A'],
+    ['La sts 99/2021 (ECLI:ES:AN:2021:1234) dice X.', 'ECLI:ES:AN:2021:1234'],
+    ['La SAP Madrid 5/2020 (ECLI:ES:APB:2020:5) dice X.', 'ECLI:ES:APB:2020:5'],
+  ]) {
+    const res = web.analizarBorrador(t, d)
+    assert.equal(res.totalSinRespaldo, 1, t)
+    assert.equal(res.totalJunto, 0, t)
+  }
+  const bien = web.analizarBorrador('La STS 99/2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234')
+  assert.equal(bien.totalJunto, 1)
+})
+
+test('un ECLI mal formado junto a uno declarado sigue contando sin respaldo', () => {
+  const res = web.analizarBorrador('ECLI:ES:TS:21:99 (ECLI:ES:TS:2020:1234)', 'ECLI:ES:TS:2020:1234')
+  assert.equal(res.totalSinRespaldo, 1)
+  assert.equal(res.totalJunto, 0)
 })
 
 test('una tira larga de puntuación en los declarados se analiza en tiempo lineal', () => {
@@ -415,8 +520,38 @@ test('la página lleva una CSP estricta y nada que esa CSP bloquee', async () =>
   const cargados = recursos.filter((u) => !/^(https:|#)/.test(u))
   assert.deepEqual(
     cargados.map((u) => (u.startsWith('data:') ? 'data:' : u)),
-    ['data:', './verificador.js'],
+    ['data:', './soporte.js', './verificador.js'],
   )
+})
+
+test('sin lookbehind en el navegador, la página lo dice en vez de quedarse muda', async () => {
+  const [html, codigo] = await Promise.all([
+    readFile(new URL('../docs/index.html', import.meta.url), 'utf8'),
+    readFile(new URL('../docs/soporte.js', import.meta.url), 'utf8'),
+  ])
+  // Script clásico y antes del módulo: se ejecuta aunque el módulo no cargue.
+  assert.match(html, /<script src="\.\/soporte\.js"><\/script>\s*<script type="module" src="\.\/verificador\.js">/)
+  for (const patron of [/\binnerHTML\b/, /\bouterHTML\b/, /\binsertAdjacentHTML\b/, /\bdocument\.write\b/, /\beval\s*\(/, /\bfetch\s*\(/]) {
+    assert.doesNotMatch(codigo, patron)
+  }
+  const ejecutar = (RegExpDelEntorno) => {
+    const resumen = crearNodoFalso('div')
+    resumen.className = 'verif-summary neutro'
+    resumen.textContent = 'Escribe o pega un borrador para ver sus citas.'
+    const documento = { getElementById: (id) => (id === 'verificador-resumen' ? resumen : null) }
+    runInNewContext(codigo, { document: documento, RegExp: RegExpDelEntorno })
+    return resumen
+  }
+  // Navegador actual: no toca nada.
+  assert.equal(ejecutar(RegExp).className, 'verif-summary neutro')
+  // Navegador sin lookbehind: aviso visible en rojo.
+  function RegExpSinLookbehind(fuente, banderas) {
+    if (/\(\?<[!=]/.test(fuente)) throw new SyntaxError('Invalid regular expression: invalid group specifier name')
+    return new RegExp(fuente, banderas)
+  }
+  const aviso = ejecutar(RegExpSinLookbehind)
+  assert.equal(aviso.className, 'verif-summary alerta')
+  assert.match(aviso.textContent, /no puede ejecutar el verificador.*Safari 16\.4.*Ninguna cita se ha comprobado/)
 })
 
 // ── DOM mínimo de pruebas ────────────────────────────────────────────────────
