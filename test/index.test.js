@@ -962,6 +962,7 @@ test('la ventana de la abreviatura sí cruza «de» + el número y «desde AAAA�
     ['La STS de 2021/1234 dice X.', 'STS de 2021/1234'],
     ['La STS (desde 2019) 5/2021 dice X.', 'STS (desde 2019) 5/2021'],
     ['La STS de 2021 / 1234 dice X.', 'STS de 2021 / 1234'],
+    ['La STS de 2021\t/\t1234 dice X.', 'STS de 2021\t/\t1234'],
   ]) {
     assert.deepEqual(detectarCitas(t).map((c) => c.cita), [cita], t)
     assert.deepEqual(citasSinRespaldo(t).map((c) => c.cita), [cita], t)
@@ -971,6 +972,45 @@ test('la ventana de la abreviatura sí cruza «de» + el número y «desde AAAA�
     citasSinRespaldo('La STS de 1234/2021 (ECLI:ES:TS:2021:1234) dice X.', ['ECLI:ES:TS:2021:1234']),
     [{ cita: 'STS de 1234/2021', indice: 3, juntoA: 'ECLI:ES:TS:2021:1234' }],
   )
+})
+
+test('«de AAAA / N» con una cifra o punto de millar tras la barra sale en rojo y no se traga otro identificador', () => {
+  for (const [t, declarados, esperada] of [
+    ['La STS de 2021 / 5, según ROJ: SAN 39/2015, dice X.', ['ROJ: SAN 39/2015'], 'STS de 2021 / 5'],
+    ['La STS de 2021\t/\t5, según ROJ: SAN 39/2015, dice X.', ['ROJ: SAN 39/2015'], 'STS de 2021\t/\t5'],
+    ['La STS de 2021 / 1.234, según ROJ: SAN 39/2015, dice X.', ['ROJ: SAN 39/2015'], 'STS de 2021 / 1.234'],
+    ['La STS de 2021 / 5, según Ley 39/2015 (ECLI:ES:TS:2015:39) dice X.', ['ECLI:ES:TS:2015:39'], 'STS de 2021 / 5'],
+    ['La STS de 2021/5 dice X.', [], 'STS de 2021/5'],
+    ['La STS de 2021/1.234 dice X.', [], 'STS de 2021/1.234'],
+    ['La STS 2021/1.234 (ROJ: STS 5/2021) dice X.', ['ROJ: STS 5/2021'], 'STS 2021/1.234'],
+  ]) {
+    const r = citasSinRespaldo(t, declarados)
+    assert.deepEqual(r.map((c) => c.cita), [esperada], t)
+    assert.ok(r.every((c) => !('juntoA' in c)), t)
+  }
+})
+
+test('el número y las listas tras «de AAAA» o «(de AAAA)» no pierden ningún aviso', () => {
+  for (const [t, declarados, esperadas] of [
+    ['Las SSTS (de 2019) 5/2021 y 6/2021 dicen X.', [], ['SSTS (de 2019) 5/2021', '6/2021']],
+    ['Las SSTS de 2019 núm. 5/2019 y 6/2021 dicen X.', [], ['SSTS de 2019 núm. 5/2019', '6/2021']],
+    ['La SAP de Madrid de 2020 5/2021, 99/2020 dice X.', [], ['SAP de Madrid de 2020 5/2021', '99/2020']],
+    [
+      'La STS 99/2021 (ECLI:ES:TS:2021:99). La STS (de 2021) 5/2021 (ECLI:ES:TS:2021:99).',
+      ['ECLI:ES:TS:2021:99'],
+      ['STS 99/2021', 'STS (de 2021) 5/2021'],
+    ],
+    ['Las SSTS de 2020 (rec. 5/2019) y 6/2021 dicen X.', [], ['SSTS de 2020', '6/2021']],
+    [
+      'Las SSTS de fecha 12 de mayo de 2020, 99/2020 (ECLI:ES:TS:2020:1234) dicen X.',
+      ['ECLI:ES:TS:2020:1234'],
+      ['SSTS de fecha 12 de mayo de 2020', '99/2020'],
+    ],
+  ]) {
+    const r = citasSinRespaldo(t, declarados)
+    assert.deepEqual(r.map((c) => c.cita), esperadas, t)
+    assert.ok(r.every((c) => !('juntoA' in c)), t)
+  }
 })
 
 test('salen en rojo: la sede, el órgano o el tipo no son los del identificador', () => {
@@ -1101,7 +1141,9 @@ test('las formas nuevas de la ventana siguen siendo lineales', () => {
     `STS ${'1234567'.repeat(15000)}`,
     `STS ${'de 2020 '.repeat(12000)}`,
     `STS ${'de 2020/'.repeat(12000)}`,
+    `STS ${'de 2021 / '.repeat(12000)}`,
     `STS ${'desde 2019 '.repeat(10000)}`,
+    `${'SAN '.repeat(30000)}`,
     `${'La SAP de Madrid (Sección 28.ª) '.repeat(3000)}9/2021`,
     `${'La Audiencia de del Supremo '.repeat(3500)} (ECLI:ES:TS:2020:1)`,
     `${'STS 99/2021 - rec. 5/2019; de 04/05/2021 '.repeat(2500)}ECLI:ES:TS:2021:1234`,

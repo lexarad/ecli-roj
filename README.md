@@ -130,9 +130,11 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
     «Gerona», «Illes Balears» e «Islas Baleares») y la capital cuando la AP se nombra
     también por ella («Oviedo», «San Sebastián»). Un TSJ con varias sedes se compara
     por comunidad («STSJ de Andalucía (Sevilla)» es `TSJAND`). La sección, la sala
-    o el número de juzgado entre el órgano y el lugar no lo tapan si el ordinal va en
-    cifra: «15», «15.ª» o «15ª» («Audiencia Provincial (Sección 15.ª) de Barcelona»,
-    «SJS n.º 3 de Madrid»). Con otra forma («Sección 15a», «Sección 15 bis») puede no
+    o el número de juzgado entre el órgano y el lugar no lo tapan si van sin coma
+    delante, entre paréntesis o entre dos comas y el ordinal va en cifra: «15», «15.ª» o
+    «15ª» («Audiencia Provincial (Sección 15.ª) de Barcelona», «Audiencia Provincial,
+    Sección 15.ª, de Barcelona», «SJS n.º 3 de Madrid»). Con una sola coma («, Sección
+    15.ª de Barcelona,») o con otra forma («Sección 15a», «Sección 15 bis») puede no
     ver el lugar, y la cita queda en ámbar en vez de en rojo. La sección de la AP de
     Cádiz en Ceuta publica como `APCE` y la de Málaga en Melilla como `APML`, así que
     «Cádiz» admite `APCA` y `APCE`, y «Málaga», `APMA` y `APML`; los asuntos de Ceuta
@@ -158,7 +160,8 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
   caracteres: `SAP Barcelona núm. 55/2018`, `SAP de Madrid (Sección 28.ª) 9/2021`,
   `STSJ de Andalucía (Sevilla), Sala de lo Social, 1200/2020`,
   `SAP de Santa Cruz de Tenerife 9/2021`, y el número con espacios (`STS 99 / 2021`).
-  Esa búsqueda no pasa de un «de AAAA» ni de otra abreviatura: en «la STS de 3 de
+  Esa búsqueda no pasa de un «de AAAA» (salvo que siga el número de la sentencia) ni de
+  otra abreviatura: en «la STS de 3 de
   mayo, que confirma la SAP 5/2019» el número es de la SAP. En plural (`SSTS`, `SSTC`, `SSAP`, `AATS`…) y en listas: en `las STS 1234/2021 y
   99/2020` o `sentencias 12/2020 y 45/2021` cada número/año es una cita aparte.
   «autos» en plural no: «en los autos 123/2020» es el número del procedimiento.
@@ -197,10 +200,11 @@ centrales ni los tribunales militares. Además:
   `STS 12.5.2020`), ni el número que sigue a un ROJ entre paréntesis («STS (ROJ: STS
   1234/2021) 99/2020»).
 - Entre la abreviatura y su número caben 60 caracteres. Si la cita va por fecha, 45
-  hasta el día (60 hasta el año). Con más, no la detecta: «La STSJ de Madrid, Sala de
-  lo Contencioso-Administrativo, Sección 2.ª, núm. 123/2021 declara X.» y «La STS,
-  Sala de lo Contencioso-Administrativo, Sección 3.ª, de 3 de mayo de 2021 declara X.»
-  no dan ninguna cita.
+  hasta el día (60 hasta el año en la misma línea; con un salto de línea suelto antes
+  del año, solo los 45 hasta el día, y solo con el año no cruza el salto). Con más, no
+  la detecta: «La STSJ de Madrid, Sala de lo Contencioso-Administrativo, Sección 2.ª,
+  núm. 123/2021 declara X.» y «La STS, Sala de lo Contencioso-Administrativo, Sección
+  3.ª, de 3 de mayo de 2021 declara X.» no dan ninguna cita.
 - Quedan en rojo aunque lleven su identificador: la cita junto a un ECLI del TJUE
   escrito sin «ECLI:» («(EU:C:2021:164)») y la cita que sigue a dos lugares («la
   Audiencia de Madrid y la de Toledo, en sentencia 5/2020»), aunque el identificador

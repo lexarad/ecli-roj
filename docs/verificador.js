@@ -296,28 +296,44 @@ const ventanaDeLinea = (max) => `(?:(?!${CORTE_IDENTIFICADOR})${CARACTER_LINEA})
 /**
  * Lo que cabe entre una abreviatura y su número/año: «SAP de Santa Cruz de
  * Tenerife», «STSJ de Andalucía (Sevilla), Sala de lo Social,», «SAP Barcelona,
- * Sección 15.ª, núm.». No cruza «de AAAA»: tras «STS de 12 de mayo de 2020» el
- * número/año que venga («(rec. 4567/2019)», «y la SAP 5/2019») es de otra cosa;
- * la fecha se detecta por su rama y el año solo, por la de «de AAAA». Las cuatro
- * cifras seguidas de «/» son el número («STS de 1234/2021», «de 2021/1234») y
- * «desde 2019» no es «de AAAA»: esos sí se cruzan. Sí cruza un
- * ECLI, como antes: «la STS (ECLI:…) 99/2020» es una sola cita y el 99/2020 que
- * queda la deja en rojo. Las cifras se leen enteras (hasta siete) y de una sola
- * forma, para que la ventana no pueda partir una tira de dígitos de varias
- * maneras ni recorrerla una vez por cada paso. Tampoco cruza otra abreviatura:
- * en «la STS confirmó lo que dijo la SAP 5/2019» el número es de la SAP. «SAN» no
- * corta, porque sin distinguir mayúsculas es también «San Sebastián».
+ * Sección 15.ª, núm.». No cruza «de AAAA» cuando el año cierra la cita («STS de
+ * 2020 (rec. 5/2019)», «STS de 2021 / 5, según ROJ: SAN 39/2015», «STS de 12 de
+ * mayo de 2020 (rec. 4567/2019)»): la fecha y el año suelto tienen su propia
+ * rama. Sí lo cruza cuando las cuatro cifras llevan detrás «/» y al menos dos
+ * cifras («STS de 1234/2021», «de 2021/1234»), cuando es «desde 2019» o cuando
+ * al año le sigue el número/año de la propia resolución («SSTS (de 2019) 5/2021»,
+ * «SSTS de 2019 núm. 5/2019», «SAP de Madrid de 2020 5/2021»; tras el año de una
+ * fecha larga, solo sin coma delante, para que «, 99/2020» siga siendo otro
+ * elemento de la lista). Sí cruza un ECLI, como antes: «la STS (ECLI:…) 99/2020»
+ * es una sola cita y el 99/2020 que queda la deja en rojo. Las cifras se leen
+ * enteras (hasta siete) y de una sola forma, para que la ventana no pueda partir
+ * una tira de dígitos de varias maneras ni recorrerla una vez por cada paso.
+ * Tampoco cruza otra abreviatura: en «la STS confirmó lo que dijo la SAP 5/2019»
+ * el número es de la SAP. «SAN» no corta, porque sin distinguir mayúsculas es
+ * también «San Sebastián».
  */
+const TRAS_BARRA_NUMERO = '(?:\\d{1,3}(?:\\.\\d{3}){1,2}(?!\\d)|\\d{2,4})'
+const SIGUE_DOS_CIFRAS_O_MILLAR = '(?:\\d{1,3}\\.\\d{3}(?!\\d)|\\d{2})'
+const FIN_DE_ANIO = `(?!\\d|[ \\t]{0,3}\\/[ \\t]{0,3}${SIGUE_DOS_CIFRAS_O_MILLAR})`
+const SALA_TRAS_ANIO_PAREN = '\\(\\s*(?:secc?(?:i[óo]n|\\.)|sala)[^()\\n]{1,35}\\)'
+const SALA_TRAS_ANIO = `(?:[ \\t,]{0,4}${SALA_TRAS_ANIO_PAREN}|[ \\t]{0,3},\\s*(?:secc?(?:i[óo]n|\\.)|sala)[^,;\\n]{1,35},)`
+const COLA_NUMERO_TRAS_ANIO =
+  `(?:${SALTO_SIMPLE}[ \\t]{0,6})?(?:(?:n[úu]m(?:ero)?\\.?|n\\.?[ \\t]?[ºoª°]\\.?)\\s{0,4})?[(\\[]?[ \\t]{0,3}${NUMERO}[ \\t]{0,3}\\/[ \\t]{0,3}\\d{2}(?!\\.\\d{3})`
+const NUMERO_TRAS_ANIO_SIN_COMA = `(?:[ \\t]{0,3}[)\\]])?(?:[ \\t]{0,4}${SALA_TRAS_ANIO_PAREN})?[ \\t]{0,6}${COLA_NUMERO_TRAS_ANIO}`
+const NUMERO_TRAS_ANIO_CON_COMA = `(?:[ \\t]{0,3}[)\\]])?${SALA_TRAS_ANIO}?[ \\t,]{0,6}${COLA_NUMERO_TRAS_ANIO}`
+const CORTE_DE_ANIO =
+  `\\bde\\s+\\d{4}(?!\\d|[ \\t]{0,3}\\/[ \\t]{0,3}${SIGUE_DOS_CIFRAS_O_MILLAR}|${NUMERO_TRAS_ANIO_SIN_COMA})` +
+  `(?:(?<=(?:${MESES})\\s+de\\s+\\d{4})|(?!${NUMERO_TRAS_ANIO_CON_COMA}))`
 const ABREV_QUE_CORTA = TRIBUNALES_ABREV.split('|').filter((a) => a !== 'SAN').join('|')
 const VENTANA_ABREVIATURA =
-  `(?:(?!\\bde\\s+\\d{4}(?!\\d|[ \\t]{0,3}\\/)|\\b(?:${ABREV_QUE_CORTA})\\b)(?:[^\\n\\d]|\\d{1,7}(?!\\d)|${SALTO_SIMPLE})){0,60}?`
+  `(?:(?!${CORTE_DE_ANIO}|\\b(?:${ABREV_QUE_CORTA})\\b)(?:[^\\n\\d]|\\d{1,7}(?!\\d)|${SALTO_SIMPLE})){0,60}?`
 
 const FUENTE_CITA = [
   // El ECLI se toma entero, también si está mal escrito («…:1234-B»).
   'ECLI:[A-Z]{2}:[A-Z0-9]+(?:[:./-][A-Z0-9]+)*',
   `${FUENTE_PREFIJO_ROJ}[A-Z]{2,5}(?:\\s+[A-Z]{1,4})?\\s+\\d+\\/\\d{4}${COLA_TOKEN}`,
   // Abreviatura + (lugar, sección, sala o «núm.») + número/año.
-  `\\b(?:${TRIBUNALES_ABREV})\\b${VENTANA_ABREVIATURA}\\d+[ \\t]{0,3}\\/[ \\t]{0,3}\\d{2,4}${COLA_TOKEN}`,
+  `\\b(?:${TRIBUNALES_ABREV})\\b${VENTANA_ABREVIATURA}\\d+[ \\t]{0,3}\\/[ \\t]{0,3}${TRAS_BARRA_NUMERO}${COLA_TOKEN}`,
   // Nombre desarrollado + identificador. Admite solo el año: un tribunal
   // nombrado junto a un año ya es una atribución concreta.
   `(?:${TRIBUNAL_NOMBRE})${ventanaDeLinea(90)}(?:${ID_ESPECIFICO}|de\\s+\\d{4})`,
@@ -329,9 +345,10 @@ const FUENTE_CITA = [
   `(?:${RESOL_SENTENCIA})\\b${ventana(30)}(?:${ID_ESPECIFICO})`,
   `(?:${RESOL_OTRA})\\b${ventanaDeLinea(30)}(?:${ID_ESPECIFICO})`,
   `(?:${RESOL_SENTENCIA}|${TRIBUNALES_ABREV})\\b${ventana(45)}\\b\\d{1,2}\\s+de\\s+(?:${MESES})\\s+de\\s+\\d{4}`,
-  // Abreviatura + año: «la STS de 2020 (rec. 5/2019)», «la SAP de Madrid de 2020,
-  // núm. 5/2020». La ventana de la abreviatura no cruza el año; esto lo recoge.
-  `\\b(?:${TRIBUNALES_ABREV})\\b${ventanaDeLinea(60)}\\bde\\s+\\d{4}(?![\\d/])`,
+  // Abreviatura + año: «la STS de 2020 (rec. 5/2019)», «la STS de 2021 / 5».
+  // La ventana de la abreviatura no cruza ese año; esto lo recoge (y el «/ N» de
+  // una sola cifra que la rama de número/año no cierra).
+  `\\b(?:${TRIBUNALES_ABREV})\\b${ventanaDeLinea(60)}\\bde\\s+\\d{4}${FIN_DE_ANIO}(?:[ \\t]{0,3}\\/[ \\t]{0,3}\\d(?!\\d|\\.)${COLA_TOKEN})?`,
   `(?:tribunal\\s+supremo|audiencia\\s+provincial)\\b${ventanaDeLinea(45)}\\b\\d{1,2}\\s+de\\s+(?:${MESES})\\s+de\\s+\\d{4}`,
   // Asunto del TJUE, con o sin la «C-».
   'asunto\\s+(?:C[-\u2010\u2011]\\s*)?\\d+\\/\\d+',
@@ -363,13 +380,17 @@ export function detectarCitas(texto) {
  * tiene un solo tramo que lo puede consumir: con dos que se solapan, una
  * cita seguida de muchos espacios retrocede en tiempo cuadrático.
  */
+const NUMERO_UNA_CIFRA_O_MILLAR = `${NUMERO}[ \\t]{0,3}\\/[ \\t]{0,3}(?:\\d(?:\\.\\d{3}){1,2}|\\d)(?!\\d)`
+const INCISO_RECURSO_LISTA =
+  '(?:[ \\t]{0,3}(?:,[ \\t]{0,3})?(?:(?:n[úu]m\\.|n\\.?[ºo]\\.?)\\s{0,3})?' +
+  `(?:\\(?[ \\t]*rec(?:urso)?\\.?[^\\d()\\n,;]{0,30}?\\d{1,7}[ \\t]*\\/[ \\t]*\\d{2,4}[ \\t]*\\)?|${NUMERO_UNA_CIFRA_O_MILLAR})` +
+  '|[ \\t]{0,3}(?:,[ \\t]{0,3})?(?:n[úu]m\\.|n\\.?[ºo]\\.?)\\s{0,3})'
 const RE_SIGUIENTE_EN_LISTA = new RegExp(
-  `(?:[ \\t]*[)\\]])*(?:[ \\t]*[,;]\\s*|\\s+[ye]\\s+)(?:(?:la|las|el|los)\\s+)?` +
+  `(?:[ \\t]*[)\\]])*${INCISO_RECURSO_LISTA}?(?:[ \\t]*[,;]\\s*|\\s+[ye]\\s+)(?:(?:la|las|el|los)\\s+)?` +
     // «(?![0-9/])»: «, 12/05/2020» es una fecha, no el elemento «12/05».
-    `(?:n[úu]m\\.\\s*|n\\.?[ºo]\\.?\\s*)?${NUMERO}\\s*\\/\\s*\\d{2,4}(?![0-9/])`,
+    `(?:n[úu]m\\.\\s*|n\\.?[ºo]\\.?\\s*)?(${NUMERO}\\s*\\/\\s*\\d{2,4})(?![0-9/])`,
   'iy',
 )
-const RE_NUMERO_EN_LISTA = new RegExp(`${NUMERO}\\s*\\/`, 'i')
 
 /** Citas del texto con el tramo `[indice, fin)` que ocupan en él. */
 function citasConPosicion(texto) {
@@ -385,8 +406,8 @@ function citasConPosicion(texto) {
     RE_SIGUIENTE_EN_LISTA.lastIndex = hasta
     let s
     while ((s = RE_SIGUIENTE_EN_LISTA.exec(texto)) !== null) {
-      const inicio = s.index + s[0].search(RE_NUMERO_EN_LISTA)
       hasta = s.index + s[0].length
+      const inicio = hasta - s[1].length
       fuera.push({ cita: texto.slice(inicio, hasta).trim(), indice: inicio, fin: hasta, enLista: true })
       RE_SIGUIENTE_EN_LISTA.lastIndex = hasta
     }
@@ -549,7 +570,7 @@ function analizarCitas(texto, identificadoresDeclarados = []) {
 const RE_DOBLE_SALTO = /\n[ \t\r]*\n/
 const RE_FECHA_CORTA = /\b\d{1,2}[/.-]\d{1,2}[/.-](\d{4}|\d{2})(?!\d)/g
 const RE_ANIO_FECHA_LARGA = new RegExp(`(?:${MESES})\\s+(?:del?\\s+)?(\\d{4})(?!\\d)`, 'gi')
-const RE_NUMERO_ANIO = new RegExp(`${NUMERO}\\s*[/-]\\s*(\\d{4}|\\d{2})(?!\\d)`, 'g')
+const RE_NUMERO_ANIO = new RegExp(`${NUMERO}\\s*[/-]\\s*(\\d{4}|\\d{2})(?!\\d|\\.\\d{3}(?!\\d))`, 'g')
 
 // Guion normal, guion (U+2010) y guion duro (U+2011), que es el que pega un PDF.
 const RE_ASUNTO_ANIO = /\b[CTF]\s*[-\u2010\u2011]\s*\d{1,4}\s*\/\s*(\d{4}|\d{2})(?!\d)/gi
