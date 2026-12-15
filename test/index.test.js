@@ -792,6 +792,24 @@ test('tercer estado: un identificador junto a dos citas de número distinto las 
   ]) {
     assert.ok(citasSinRespaldo(t, d).every((c) => !('juntoA' in c)), t)
   }
+  // La fecha del hueco cuenta: «STS 1/2021, de 3 de mayo de 2021 (ECLI:…)».
+  for (const t of [
+    'STS 1/2021, de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234). STS 1/2021, de 4 de mayo de 2021 (ECLI:ES:TS:2021:1234).',
+    'STS 1/2021, de 3 de mayo (ECLI:ES:TS:2021:1234). STS 1/2021, de 4 de mayo (ECLI:ES:TS:2021:1234).',
+    'STS 1/2021, de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234). STS de 4 de mayo de 2021 (ECLI:ES:TS:2021:1234).',
+    'STS 1/2021, de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234). STS 1/2021, de 3 de junio de 2021 (ECLI:ES:TS:2021:1234).',  ]) {
+    assert.ok(citasSinRespaldo(t, d).every((c) => !('juntoA' in c)), t)
+  }
+  // El mismo día con y sin año, o con un cero delante, es la misma fecha.
+  for (const t of [
+    'STS 1/2021, de 3 de mayo (ECLI:ES:TS:2021:1234). STS de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234).',
+    'STS 1/2021, de 03 de mayo de 2021 (ECLI:ES:TS:2021:1234). STS de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234).',
+    'STS 1/2021, de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234). STS 1/2021 (ECLI:ES:TS:2021:1234).',
+  ]) {
+    const r = citasSinRespaldo(t, d)
+    assert.equal(r.length, 2, t)
+    assert.ok(r.every((c) => c.juntoA === d[0]), t)
+  }
   // La sala o la sección no cambian el número; otro número o fecha, sí.
   const apm = 'ECLI:ES:APM:2021:5'
   for (const [t, id] of [

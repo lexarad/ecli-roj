@@ -122,7 +122,9 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
   - la que nombra otro tipo: un auto (`ATS`, `AATS`, «auto»…) pide un ECLI acabado en
     «A» o el ROJ de un auto, y una sentencia, lo contrario. Un ECLI de la UE no dice
     el tipo;
-  - dos citas de número distinto junto al mismo identificador: las dos;
+  - dos citas de número distinto, o de día distinto («3 de mayo» y «4 de mayo», también
+    cuando la fecha va entre la cita y el identificador), junto al mismo identificador:
+    las dos. Un número y una fecha no se contradicen, ni el mismo día con año y sin él;
   - los elementos de una lista, la que está separada por dos saltos de línea y un ECLI
     o ROJ mal formado.
 

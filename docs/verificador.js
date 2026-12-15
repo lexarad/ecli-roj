@@ -459,11 +459,13 @@ function analizarCitas(texto, identificadoresDeclarados = []) {
       tiposNombrados(c.cita).every((t) => id.tipo === null || t === id.tipo)
     ) {
       c.juntoA = siguiente.ids[0]
+      c.hueco = hueco
     }
   }
   // Un mismo identificador no puede ser de dos resoluciones con número distinto, ni
   // con fecha distinta: una de las dos lo lleva pegado por error, y no se sabe
   // cuál. Un número y una fecha no se contradicen: la misma resolución tiene los dos.
+  // La fecha puede ir en el hueco: «STS 1/2021, de 3 de mayo de 2021 (ECLI:…)».
   const porIdentificador = new Map()
   for (const c of citas) {
     if (!c.juntoA) continue
@@ -472,13 +474,14 @@ function analizarCitas(texto, identificadoresDeclarados = []) {
     porIdentificador.get(clave).push(c)
   }
   for (const grupo of porIdentificador.values()) {
-    const referencias = grupo.map((c) => referenciaDeCita(c.cita))
-    const distintos = (campo) => new Set(referencias.map((r) => r[campo]).filter((v) => v !== null)).size > 1
-    if (distintos('numero') || distintos('fecha')) {
+    const referencias = grupo.map((c) => referenciaDeCita(`${c.cita} ${c.hueco}`))
+    const numeros = new Set(referencias.map((r) => r.numero).filter((v) => v !== null))
+    const dias = new Set(referencias.flatMap((r) => r.dias))
+    if (numeros.size > 1 || dias.size > 1) {
       for (const c of grupo) delete c.juntoA
     }
   }
-  return citas.map(({ fin, enLista, ...c }) => c)
+  return citas.map(({ fin, enLista, hueco, ...c }) => c)
 }
 
 const RE_DOBLE_SALTO = /\n[ \t\r]*\n/
@@ -779,25 +782,22 @@ function nombradoCompatible({ opciones, sedes }, codigo) {
 }
 
 const RE_NUMERO_BARRA = /(?<!\d)\d+\/\d+/
-const RE_NUMERO_BARRA_TODOS = new RegExp(RE_NUMERO_BARRA.source, 'g')
-const RE_PIEZA_FECHA = new RegExp(`\\d+|${MESES}`, 'gi')
+const RE_DIA_MES = new RegExp(`(?<!\\d)(\\d{1,2})\\s+de\\s+(${MESES})\\b`, 'gi')
 
 /**
- * Número («99/21») y fecha («3 mayo 2021») de una cita, cada uno `null` si no
- * lo lleva, para ver si dos citas nombran la misma resolución.
+ * Número («99/21») y días con su mes («3 mayo») de una cita, para ver si dos
+ * citas nombran la misma resolución. Solo cuentan el número con barra y la
+ * fecha larga: la sala, la sección o un ordinal sueltos no son ni una cosa ni
+ * otra. El año de la fecha ya se ha comparado con el identificador.
  */
 function referenciaDeCita(cita) {
   // «99/21» y «99/2021» son la misma: las citas que se comparan ya tienen un año
   // compatible con el mismo identificador, así que basta con sus dos últimas cifras.
-  const limpia = cita
-    .replace(/(\d)\.(?=\d{3})/g, '$1')
-    .replace(/\/\d\d(\d\d)(?!\d)/g, '/$1')
-    // La sala o la sección no son parte del número: «Sala 1.ª», «Sección 28».
-    .replace(/\b(?:sala|secci[oó]n)\s+\d+/gi, ' ')
-    .replace(/\d+\.?[ºª°]/g, ' ')
+  const limpia = cita.replace(/(\d)\.(?=\d{3})/g, '$1').replace(/\/\d\d(\d\d)(?!\d)/g, '/$1')
   const numero = limpia.match(RE_NUMERO_BARRA)
-  const fecha = limpia.replace(RE_NUMERO_BARRA_TODOS, ' ').match(RE_PIEZA_FECHA)
-  return { numero: numero ? numero[0] : null, fecha: fecha ? fecha.join(' ').toLowerCase() : null }
+  const dias = []
+  for (const m of cita.matchAll(RE_DIA_MES)) dias.push(`${Number(m[1])} ${m[2].toLowerCase()}`)
+  return { numero: numero ? numero[0] : null, dias }
 }
 
 function analizarCitasSueltas(texto, identificadoresDeclarados) {
