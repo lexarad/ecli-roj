@@ -617,6 +617,8 @@ test('tercer estado: un órgano o un tipo distintos del identificador dejan la c
   const rojo = [
     ['La STS 99/2021 (ECLI:ES:AN:2021:1234) dice X.', 'ECLI:ES:AN:2021:1234'],
     ['La SAP Madrid 55/2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
+    // La abreviatura también cuenta dentro de la cita, no solo al principio.
+    ['La sentencia (STSJ) 12/2021 (ECLI:ES:TS:2021:12) dice X.', 'ECLI:ES:TS:2021:12'],
     ['El ATS de 3 de marzo de 2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
     ['La STC 190/2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
     ['El Tribunal Constitucional, en su sentencia 190/2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
@@ -759,6 +761,21 @@ test('tercer estado: un identificador junto a dos citas de número distinto las 
   const repetida = citasSinRespaldo('La STS 1.234/2021 (ECLI:ES:TS:2021:1234). Como dice la STS 1234/2021 (ECLI:ES:TS:2021:1234), X.', d)
   assert.equal(repetida.length, 2)
   assert.ok(repetida.every((c) => c.juntoA === d[0]))
+  // El año con dos o con cuatro cifras es el mismo; un número distinto, no.
+  for (const t of [
+    'STS 99/21 (ECLI:ES:TS:2021:1234). STS 99/2021 (ECLI:ES:TS:2021:1234).',
+    'La STS 99/2021 (ECLI:ES:TS:2021:1234) y la sentencia 99/21 (ECLI:ES:TS:2021:1234) dicen X.',
+  ]) {
+    const r = citasSinRespaldo(t, d)
+    assert.equal(r.length, 2, t)
+    assert.ok(r.every((c) => c.juntoA === d[0]), t)
+  }
+  for (const t of [
+    'STS 98/21 (ECLI:ES:TS:2021:1234). STS 99/2021 (ECLI:ES:TS:2021:1234).',
+    'STS 2021/2021 (ECLI:ES:TS:2021:1234). STS 21/2021 (ECLI:ES:TS:2021:1234).',
+  ]) {
+    assert.ok(citasSinRespaldo(t, d).every((c) => !('juntoA' in c)), t)
+  }
   // Muchas citas con el mismo identificador se resuelven en tiempo lineal.
   const t = 'La STS 1/2021 (ECLI:ES:TS:2021:1234) dice X. '.repeat(5000)
   const t0 = performance.now()

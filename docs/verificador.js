@@ -777,7 +777,12 @@ function nombradoCompatible({ opciones, sedes }, codigo) {
 
 /** Número o fecha de una cita, para ver si dos citas nombran la misma resolución. */
 function numeroDeCita(cita) {
-  const piezas = cita.replace(/(\d)\.(?=\d{3})/g, '$1').match(new RegExp(`\\d+|${MESES}`, 'gi'))
+  // «99/21» y «99/2021» son la misma: las citas que se comparan ya tienen un año
+  // compatible con el mismo identificador, así que basta con sus dos últimas cifras.
+  const piezas = cita
+    .replace(/(\d)\.(?=\d{3})/g, '$1')
+    .replace(/\/\d\d(\d\d)(?!\d)/g, '/$1')
+    .match(new RegExp(`\\d+|${MESES}`, 'gi'))
   return (piezas ?? []).join(' ').toLowerCase()
 }
 
