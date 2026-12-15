@@ -330,7 +330,8 @@ export function detectarCitas(texto) {
  */
 const RE_SIGUIENTE_EN_LISTA = new RegExp(
   `(?:[ \\t]*[)\\]])*(?:[ \\t]*[,;]\\s*|\\s+[ye]\\s+)(?:(?:la|las|el|los)\\s+)?` +
-    `(?:n[úu]m\\.\\s*|n\\.?[ºo]\\.?\\s*)?${NUMERO}\\s*\\/\\s*\\d{2,4}(?![0-9])`,
+    // «(?![0-9/])»: «, 12/05/2020» es una fecha, no el elemento «12/05».
+    `(?:n[úu]m\\.\\s*|n\\.?[ºo]\\.?\\s*)?${NUMERO}\\s*\\/\\s*\\d{2,4}(?![0-9/])`,
   'iy',
 )
 const RE_NUMERO_EN_LISTA = new RegExp(`${NUMERO}\\s*\\/`, 'i')

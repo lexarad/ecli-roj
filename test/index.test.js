@@ -510,6 +510,17 @@ test('tercer estado: una cita en prosa junto a un identificador declarado', () =
   assert.deepEqual(citasSinRespaldo('La STS 99/2020 lo dice.'), [{ cita: 'STS 99/2020', indice: 3 }])
 })
 
+test('una fecha corta tras una cita no es otro elemento de la lista', () => {
+  const declarados = ['ECLI:ES:TS:2020:1234']
+  assert.deepEqual(citasSinRespaldo('ROJ: STS 1234/2020, 12/05/2020', declarados), [])
+  assert.deepEqual(citasSinRespaldo('ROJ: STS 1234/2020 y 12/05/2020, y otras', declarados), [])
+  // Un elemento número/año sigue siéndolo.
+  assert.deepEqual(
+    detectarCitas('ROJ: STS 1234/2020, 12/2005, otra').map((c) => c.cita),
+    ['ROJ: STS 1234/2020', '12/2005'],
+  )
+})
+
 test('tercer estado: un ECLI o ROJ mal formado no pasa a «junto a»', () => {
   const declarados = ['ECLI:ES:TS:2020:1234']
   assert.deepEqual(citasSinRespaldo('ECLI:ES:TS:21:99 (ECLI:ES:TS:2020:1234)', declarados), [
