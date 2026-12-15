@@ -500,12 +500,12 @@ test('tercer estado: una cita en prosa junto a un identificador declarado', () =
   // Con prosa por medio no está «junto».
   const lejos = citasSinRespaldo('La STS 123/2020 dice otra cosa que la de (ECLI:ES:TS:2020:1234).', declarados)
   assert.ok(lejos.every((c) => !('juntoA' in c)))
-  // Una lista: solo el último elemento va junto al identificador.
-  const lista = citasSinRespaldo('Las STS 1/2020 y 2/2020 (ECLI:ES:TS:2020:1234).', declarados)
-  assert.deepEqual(lista.map((c) => [c.cita, c.juntoA ?? null]), [
-    ['STS 1/2020', null],
-    ['2/2020', 'ECLI:ES:TS:2020:1234'],
-  ])
+  // Una lista: el identificador de detrás puede ser de cualquiera; todos en rojo.
+  for (const t of ['Las STS 1/2020 y 2/2020 (ECLI:ES:TS:2020:1234).', 'Las SSTS 1/2020 y 2/2020 (ECLI:ES:TS:2020:1234).']) {
+    const lista = citasSinRespaldo(t, declarados)
+    assert.equal(lista.length, 2, t)
+    assert.ok(lista.every((c) => !('juntoA' in c)), t)
+  }
   // Las citas sin tercer estado conservan exactamente la forma de la 1.0.
   assert.deepEqual(citasSinRespaldo('La STS 99/2020 lo dice.'), [{ cita: 'STS 99/2020', indice: 3 }])
 })
@@ -519,6 +519,55 @@ test('una fecha corta tras una cita no es otro elemento de la lista', () => {
     detectarCitas('ROJ: STS 1234/2020, 12/2005, otra').map((c) => c.cita),
     ['ROJ: STS 1234/2020', '12/2005'],
   )
+})
+
+test('tercer estado: un año distinto del identificador deja la cita en rojo', () => {
+  const ecli = 'ECLI:ES:TS:2021:1234'
+  const roj = 'ROJ: STS 1234/2021'
+  const rojo = [
+    ['La STS 99/2015 (ECLI:ES:TS:2021:1234) dice X.', ecli],
+    ['El Tribunal Supremo en sentencia 7/2019, (ECLI:ES:TS:2021:1234) dice X.', ecli],
+    ['La STS de 12 de mayo de 2015 (ECLI:ES:TS:2021:1234) dice X.', ecli],
+    ['La STS de 12/05/2015 (ECLI:ES:TS:2021:1234) dice X.', ecli],
+    ['La STS 99/15 (ECLI:ES:TS:2021:1234) dice X.', ecli],
+    // La fecha del hueco también cuenta.
+    ['La STS 123/2021, de 12 de mayo de 2015 (ECLI:ES:TS:2021:1234) dice X.', ecli],
+    ['La STS 99/2015 (ROJ: STS 1234/2021) dice X.', roj],
+  ]
+  for (const [t, d] of rojo) {
+    const r = citasSinRespaldo(t, [d])
+    assert.equal(r.length, 1, t)
+    assert.ok(!('juntoA' in r[0]), t)
+  }
+  const ambar = [
+    ['La STS 99/2021 (ECLI:ES:TS:2021:1234) dice X.', ecli],
+    ['La STS 99/21 (ECLI:ES:TS:2021:1234) dice X.', ecli],
+    ['La STS de 12 de mayo de 2021 (ECLI:ES:TS:2021:1234) dice X.', ecli],
+    ['La STS de 12/05/2021 (ECLI:ES:TS:2021:1234) dice X.', ecli],
+    ['La STS 99/2021 (ROJ: STS 1234/2021) dice X.', roj],
+  ]
+  for (const [t, d] of ambar) assert.equal(citasSinRespaldo(t, [d])[0].juntoA, d, t)
+  // El año de un asunto del TJUE es el de entrada: puede ser anterior al del
+  // ECLI, nunca posterior.
+  const tjue = 'ECLI:EU:C:2013:164'
+  assert.equal(citasSinRespaldo('El TJUE, en el asunto C-415/11 (ECLI:EU:C:2013:164), lo resolvió.', [tjue])[0].juntoA, tjue)
+  const posterior = citasSinRespaldo('El TJUE, en el asunto C-415/15 (ECLI:EU:C:2013:164), lo resolvió.', [tjue])
+  assert.equal(posterior.length, 1)
+  assert.ok(!('juntoA' in posterior[0]))
+  const siglo = 'ECLI:EU:C:2001:10'
+  assert.equal(citasSinRespaldo('El TJUE, en el asunto C-450/99 (ECLI:EU:C:2001:10), lo resolvió.', [siglo])[0].juntoA, siglo)
+})
+
+test('tercer estado: dos saltos de línea cortan el «junto a»', () => {
+  const d = ['ECLI:ES:TS:2021:1234']
+  assert.deepEqual(citasSinRespaldo('La STS 99/2021\n\nECLI:ES:TS:2021:1234 dice X.', d), [
+    { cita: 'STS 99/2021', indice: 3 },
+  ])
+  assert.deepEqual(citasSinRespaldo('La STS 99/2021\r\n \r\nECLI:ES:TS:2021:1234 dice X.', d), [
+    { cita: 'STS 99/2021', indice: 3 },
+  ])
+  // Un salto suelto sigue siendo «junto».
+  assert.equal(citasSinRespaldo('La STS 99/2021\nECLI:ES:TS:2021:1234 dice X.', d)[0].juntoA, d[0])
 })
 
 test('tercer estado: un ECLI o ROJ mal formado no pasa a «junto a»', () => {

@@ -428,6 +428,13 @@ test('el campo de texto con una cita y 99 000 espacios se analiza en tiempo line
   assert.ok(ms < 500, `analizarBorrador tardó ${ms.toFixed(0)} ms`)
 })
 
+test('en la página, un año que contradice al identificador sale en rojo, no en ámbar', () => {
+  const res = web.analizarBorrador('La STS 99/2015 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234')
+  assert.equal(res.totalSinRespaldo, 1)
+  assert.equal(res.totalJunto, 0)
+  assert.equal(res.citas[0].juntoA, null)
+})
+
 test('un ECLI mal formado junto a uno declarado sigue contando sin respaldo', () => {
   const res = web.analizarBorrador('ECLI:ES:TS:21:99 (ECLI:ES:TS:2020:1234)', 'ECLI:ES:TS:2020:1234')
   assert.equal(res.totalSinRespaldo, 1)

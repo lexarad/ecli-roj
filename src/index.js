@@ -351,7 +351,7 @@ function citasConPosicion(texto) {
     while ((s = RE_SIGUIENTE_EN_LISTA.exec(texto)) !== null) {
       const inicio = s.index + s[0].search(RE_NUMERO_EN_LISTA)
       hasta = s.index + s[0].length
-      fuera.push({ cita: texto.slice(inicio, hasta).trim(), indice: inicio, fin: hasta })
+      fuera.push({ cita: texto.slice(inicio, hasta).trim(), indice: inicio, fin: hasta, enLista: true })
       RE_SIGUIENTE_EN_LISTA.lastIndex = hasta
     }
   }
@@ -430,11 +430,61 @@ function analizarCitas(texto, identificadoresDeclarados = []) {
     const marcado =
       RE_MARCA_IDENTIFICADOR.test(c.cita) ||
       RE_MARCA_DELANTE.test(s.slice(Math.max(0, c.indice - 12), c.indice))
-    if (c.respaldada || c.ids.length > 0 || !siguiente.respaldada || marcado) continue
+    // Tras una lista, el identificador puede ser de cualquiera de sus elementos.
+    if (c.respaldada || c.ids.length > 0 || !siguiente.respaldada || marcado || c.enLista) continue
     const hueco = s.slice(c.fin, siguiente.indice)
-    if (hueco.length <= MAX_HUECO_JUNTO && RE_HUECO_JUNTO.test(hueco)) c.juntoA = siguiente.ids[0]
+    if (hueco.length > MAX_HUECO_JUNTO || !RE_HUECO_JUNTO.test(hueco) || RE_DOBLE_SALTO.test(hueco)) continue
+    // El ámbar no tapa una contradicción comprobable: el año de la cita (y de
+    // la fecha del hueco) tiene que ser el del identificador. Sin año, rojo.
+    const anio = anioDeIdentificador(siguiente.ids[0])
+    const anios = aniosNombrados(c.cita + hueco)
+    if (anio !== null && anios.length > 0 && anios.every((a) => anioCompatible(a, anio))) {
+      c.juntoA = siguiente.ids[0]
+    }
   }
-  return citas.map(({ fin, ...c }) => c)
+  return citas.map(({ fin, enLista, ...c }) => c)
+}
+
+const RE_DOBLE_SALTO = /\n[ \t\r]*\n/
+const RE_FECHA_CORTA = /\b\d{1,2}[/.-]\d{1,2}[/.-](\d{4}|\d{2})(?!\d)/g
+const RE_ANIO_FECHA_LARGA = new RegExp(`(?:${MESES})\\s+(?:del?\\s+)?(\\d{4})(?!\\d)`, 'gi')
+const RE_NUMERO_ANIO = new RegExp(`${NUMERO}\\s*[/-]\\s*(\\d{4}|\\d{2})(?!\\d)`, 'g')
+
+const RE_ASUNTO_ANIO = /\b[CTF]\s*-\s*\d{1,4}\s*\/\s*(\d{4}|\d{2})(?!\d)/gi
+
+/**
+ * Años que nombra un tramo corto: asunto del TJUE, fecha corta, fecha larga y
+ * número/año. El de un asunto es el de su entrada, no el de la resolución.
+ */
+function aniosNombrados(tramo) {
+  const anios = []
+  const tomar = (asunto) => (_, a) => {
+    anios.push({ texto: a, asunto })
+    return ' '
+  }
+  tramo
+    .replace(RE_ASUNTO_ANIO, tomar(true))
+    .replace(RE_FECHA_CORTA, tomar(false))
+    .replace(RE_ANIO_FECHA_LARGA, tomar(false))
+    .replace(RE_NUMERO_ANIO, tomar(false))
+  return anios
+}
+
+/** Un asunto no puede entrar después de su resolución; lo demás, mismo año. */
+function anioCompatible({ texto, asunto }, anio) {
+  if (!asunto) return texto.length === 2 ? Number(texto) === anio % 100 : Number(texto) === anio
+  if (texto.length === 4) return Number(texto) <= anio
+  // «C-415/11»: el siglo del ECLI, o el anterior si cruza el cambio de siglo
+  // («C-450/99» resuelto en 2001); nunca un siglo entero de diferencia.
+  const entrada = anio - (anio % 100) + Number(texto)
+  return entrada <= anio || anio - (entrada - 100) <= 20
+}
+
+function anioDeIdentificador(id) {
+  const e = parseEcli(id)
+  if (e) return e.anio
+  const r = parseRoj(id)
+  return r ? r.anio : null
 }
 
 function analizarCitasSueltas(texto, identificadoresDeclarados) {
@@ -463,6 +513,13 @@ function analizarCitasSueltas(texto, identificadoresDeclarados) {
       propios.every((i) => declarados.has(claveResolucion(i.id))) &&
       !RE_ID_ESPECIFICO.test(resto) &&
       !/ECLI:|ROJ[:\s]/i.test(resto)
-    return { cita: c.cita, indice: c.indice, fin: c.fin, ids: propios.map((i) => i.id), respaldada }
+    return {
+      cita: c.cita,
+      indice: c.indice,
+      fin: c.fin,
+      enLista: c.enLista === true,
+      ids: propios.map((i) => i.id),
+      respaldada,
+    }
   })
 }

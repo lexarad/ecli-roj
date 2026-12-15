@@ -94,7 +94,13 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
   de sentencia no tiene por qué coincidir con el del ECLI y el texto puede pegar el ECLI
   de otra resolución, pero basta con comprobar que es la misma. Las demás citas salen
   sin `juntoA`, como en la 1.0. En el verificador web van aparte, en ámbar, con su
-  propio recuento.
+  propio recuento. **El ámbar nunca tapa una contradicción que se pueda comprobar a
+  máquina:** solo se usa si nada la contradice. Por eso no llevan `juntoA`, y siguen
+  en rojo, la cita cuyo año (del número/año, de la fecha larga o corta, también la del
+  hueco) no es el del ECLI o ROJ de detrás, la que no nombra ningún año, los elementos
+  de una lista, la que está separada por dos saltos de línea y un ECLI o ROJ mal formado.
+  El año de un asunto del TJUE («C-415/11») es el de su entrada: puede ser anterior al
+  del ECLI, nunca posterior.
 - **Abreviaturas** con lugar, «núm.» o «n.º» por medio: `SAP Barcelona núm. 55/2018`;
   en plural (`SSTS`, `SSTC`, `SSAP`, `AATS`…) y en listas: en `las STS 1234/2021 y
   99/2020` o `sentencias 12/2020 y 45/2021` cada número/año es una cita aparte.
