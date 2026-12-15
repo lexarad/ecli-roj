@@ -776,6 +776,28 @@ test('tercer estado: un identificador junto a dos citas de número distinto las 
   ]) {
     assert.ok(citasSinRespaldo(t, d).every((c) => !('juntoA' in c)), t)
   }
+  // El número con espacios o con guion es el mismo número («1 / 2021», «1-2021»).
+  for (const t of [
+    'sentencia 1 / 2021 (ECLI:ES:TS:2021:1234). sentencia 2 / 2021 (ECLI:ES:TS:2021:1234).',
+    'sentencia 1-2021 (ECLI:ES:TS:2021:1234). sentencia 2-2021 (ECLI:ES:TS:2021:1234).',
+    'sentencia 1 / 2021 (ECLI:ES:TS:2021:1234). STS 2/2021 (ECLI:ES:TS:2021:1234).',
+    'sentencia 1.234 - 2021 (ECLI:ES:TS:2021:1234). sentencia 1235/2021 (ECLI:ES:TS:2021:1234).',
+    'STS 1/2021 (ECLI:ES:TS:2021:1234). sentencia 2 - 21 (ECLI:ES:TS:2021:1234).',
+  ]) {
+    const r = citasSinRespaldo(t, d)
+    assert.equal(r.length, 2, t)
+    assert.ok(r.every((c) => !('juntoA' in c)), t)
+  }
+  for (const t of [
+    'sentencia 1 / 2021 (ECLI:ES:TS:2021:1234). sentencia 1/2021 (ECLI:ES:TS:2021:1234).',
+    'sentencia 1-2021 (ECLI:ES:TS:2021:1234). STS 1/21 (ECLI:ES:TS:2021:1234).',
+    'sentencia 1.234 / 2021 (ECLI:ES:TS:2021:1234). STS 1234/2021 (ECLI:ES:TS:2021:1234).',
+    'sentencia 3/2021 de 4 de mayo de 2021 (ECLI:ES:TS:2021:1234). sentencia 3-2021 de 4 de mayo de 2021 (ECLI:ES:TS:2021:1234).',
+  ]) {
+    const r = citasSinRespaldo(t, d)
+    assert.equal(r.length, 2, t)
+    assert.ok(r.every((c) => c.juntoA === d[0]), t)
+  }
   // Un número y una fecha no se contradicen; dos números o dos fechas distintos, sí.
   for (const t of [
     'STS 99/2021 (ECLI:ES:TS:2021:1234). STS de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234).',

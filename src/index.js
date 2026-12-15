@@ -783,14 +783,15 @@ function nombradoCompatible({ opciones, sedes }, codigo) {
   })
 }
 
-const RE_NUMERO_BARRA = /(?<!\d)\d+\/\d+/
+// Los mismos separadores que acepta ID_ESPECIFICO: «1/2021», «1 / 2021», «1-2021».
+const RE_NUMERO_CITA = /(?<!\d)(\d+)\s*[/-]\s*(\d+)/
 const RE_DIA_MES = new RegExp(`(?<!\\d)(\\d{1,2})\\s+de\\s+(${MESES})\\b`, 'gi')
 const RE_FECHA_CORTA_CITA = /(?<!\d)(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(?:\d{4}|\d{2})(?!\d)/g
 const NOMBRES_MES = MESES.split('|')
 
 /**
  * Número («99/21») y días con su mes («3 mayo») de una cita, para ver si dos
- * citas nombran la misma resolución. Solo cuentan el número con barra y la
+ * citas nombran la misma resolución. Solo cuentan el número con su año y la
  * fecha, larga o corta («04/05/2021» es «4 mayo»): la sala, la sección o un
  * ordinal sueltos no son ni una cosa ni otra. El año de la fecha ya se ha
  * comparado con el identificador.
@@ -804,11 +805,11 @@ function referenciaDeCita(cita) {
     return ' '
   })
   for (const m of cita.matchAll(RE_DIA_MES)) dias.push(`${Number(m[1])} ${m[2].toLowerCase()}`)
+  const m = sinFechaCorta.replace(/(\d)\.(?=\d{3})/g, '$1').match(RE_NUMERO_CITA)
   // «99/21» y «99/2021» son la misma: las citas que se comparan ya tienen un año
   // compatible con el mismo identificador, así que basta con sus dos últimas cifras.
-  const limpia = sinFechaCorta.replace(/(\d)\.(?=\d{3})/g, '$1').replace(/\/\d\d(\d\d)(?!\d)/g, '/$1')
-  const numero = limpia.match(RE_NUMERO_BARRA)
-  return { numero: numero ? numero[0] : null, dias }
+  const numero = m ? `${m[1]}/${m[2].length === 4 ? m[2].slice(2) : m[2]}` : null
+  return { numero, dias }
 }
 
 function analizarCitasSueltas(texto, identificadoresDeclarados) {

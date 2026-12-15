@@ -125,7 +125,8 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
   - dos citas de número distinto, o de día distinto («3 de mayo» y «4 de mayo» o
     «04/05/2021», también cuando la fecha va entre la cita y el identificador), junto al
     mismo identificador: las dos. Un número y una fecha no se contradicen, ni el mismo
-    día con año y sin él;
+    día con año y sin él, ni el mismo número escrito «99/2021», «99/21», «99 / 2021»
+    o «99-2021»;
   - los elementos de una lista, la que está separada por dos saltos de línea y un ECLI
     o ROJ mal formado.
 
