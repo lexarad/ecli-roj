@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ecli-roj — citas de jurisprudencia española para textos de IA</title>
 <meta name="description" content="Valida identificadores ECLI y ROJ y detecta cuándo un texto atribuye doctrina a una sentencia sin respaldo comprobable. Sin dependencias, ESM, Node 18+.">
@@ -140,19 +141,21 @@
           <button type="button" class="btn-mini" id="btn-limpiar">Limpiar</button>
         </div>
       </div>
-      <textarea id="borrador-texto" class="verif-input" rows="4" spellcheck="false">Como recuerda la STS 1234/2021 (ECLI:ES:TS:2021:1234), el plazo de ejercicio de la acción es de tres meses. Sin embargo, el Tribunal Constitucional, en su sentencia 190/2020, declaró que dicho cómputo no puede impedir el acceso efectivo a la jurisdicción cuando concurre causa no imputable a la parte.</textarea>
+      <textarea id="borrador-texto" class="verif-input" rows="4" spellcheck="false"></textarea>
     </div>
     <div class="verif-field">
       <div class="verif-label-row">
         <label for="borrador-declarados">Identificadores ya comprobados (opcional, separados por comas)</label>
       </div>
-      <input id="borrador-declarados" class="verif-input mono" type="text" spellcheck="false" value="ROJ: STS 1234/2021, ECLI:ES:TS:2021:1234">
+      <input id="borrador-declarados" class="verif-input mono" type="text" spellcheck="false">
     </div>
-    <p class="verif-note">Evaluación instantánea 100 % en tu navegador: cero llamadas de red y cero datos enviados a ningún servidor.</p>
+    <p class="verif-note">Evaluación 100 % en tu navegador: cero llamadas de red y cero datos enviados a ningún servidor.</p>
+    <p class="verif-note">Comprueba la forma de cada identificador y si respalda la cita; no comprueba que la resolución exista. Eso se contrasta en el CENDOJ.</p>
   </div>
 
-  <div class="verif-results" aria-live="polite">
-    <div id="verificador-resumen" class="verif-summary neutro">Evaluando borrador…</div>
+  <div class="verif-results">
+    <noscript><p class="verif-summary neutro">El verificador funciona en tu navegador y necesita JavaScript activado.</p></noscript>
+    <div id="verificador-resumen" class="verif-summary neutro" role="status" aria-live="polite">Escribe o pega un borrador para ver sus citas.</div>
     <h3>Citas detectadas en el texto</h3>
     <ul id="verificador-citas" class="verif-list"></ul>
     <h3>Validación y desglose de identificadores ECLI y ROJ</h3>
@@ -165,19 +168,19 @@
 <pre><code>import { citasSinRespaldo } from 'ecli-roj'
 
 const texto = `
-  Como recuerda la STS 1234/2021, el plazo es de tres meses. Sin embargo,
-  el Tribunal Constitucional, en su sentencia 190/2020, declaró lo contrario.
+  Como recuerda el Tribunal Supremo (ROJ: STS 1234/2021), el plazo es de tres meses.
+  Sin embargo, el Tribunal Constitucional, en su sentencia 190/2020, declaró lo contrario.
 `
 
 citasSinRespaldo(texto, ['ROJ: STS 1234/2021'])
-// → [{ cita: 'Tribunal Constitucional, en su sentencia 190/2020', indice: 80 }]
+// → [{ cita: 'Tribunal Constitucional, en su sentencia 190/2020', indice: 104 }]
 //   La segunda cita no está respaldada: o se comprueba, o no se publica.</code></pre>
 
   <table>
     <tr><th>Función</th><th>Qué hace</th></tr>
     <tr><td><code>esEcli</code> · <code>esRoj</code></td><td>¿Tiene forma válida?</td></tr>
     <tr><td><code>parseEcli</code></td><td>Descompone en país, tribunal, año y número.</td></tr>
-    <tr><td><code>parseRoj</code></td><td>Descompone en tribunal, número y año.</td></tr>
+    <tr><td><code>parseRoj</code></td><td>Descompone en tribunal, sede, número y año.</td></tr>
     <tr><td><code>detectarCitas</code></td><td>Todas las referencias a resoluciones del texto.</td></tr>
     <tr><td><code>citasSinRespaldo</code></td><td>Las que no respalda ningún identificador comprobado.</td></tr>
   </table>
@@ -192,8 +195,9 @@ citasSinRespaldo(texto, ['ROJ: STS 1234/2021'])
   abreviaturas dejó pasar diez citas inventadas seguidas, todas escritas en la forma que usa un
   modelo cuando se dirige a un lector no jurista.</p>
   <p class="muted">Deliberadamente no marca «mi sentencia de divorcio de 2019»: es el caso del
-  propio usuario, no una cita de doctrina. El criterio es fallar del lado seguro — marcar de más
-  cuesta una revisión; marcar de menos publica una sentencia que no existe.</p>
+  propio usuario, no una cita de doctrina. Lo que reconoce como cita lo marca mientras no tenga
+  su identificador declarado, pero hay formas que no reconoce (plurales como «SSTS», listas de
+  números): que no marque nada no prueba que no haya citas.</p>
 </section>
 
 <section>
@@ -201,7 +205,7 @@ citasSinRespaldo(texto, ['ROJ: STS 1234/2021'])
   <p>Solo jurisdicción española. No consulta ninguna base de datos: comprueba forma y respaldo,
   no que la resolución exista. Ese contraste hay que hacerlo contra fuente oficial —
   <a href="https://www.poderjudicial.es/search/">CENDOJ</a> o el
-  <a href="https://e-justice.europa.eu/">buscador ECLI europeo</a> — que es exactamente el paso
+  <a href="https://e-justice.europa.eu/topics/legislation-and-case-law/european-case-law-identifier-ecli-search-engine_es">buscador ECLI europeo</a> — que es exactamente el paso
   al que este paquete te obliga.</p>
 </section>
 

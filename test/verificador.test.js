@@ -83,12 +83,117 @@ test('analizarBorrador evalúa el ejemplo precargado diferenciando respaldo y de
     [web.URL_CENDOJ, web.URL_ECLI_EU],
   )
   assert.ok(roj)
-  assert.deepEqual(roj.desglose, { tribunal: 'STS', numero: 1234, anio: 2021 })
+  assert.deepEqual(roj.desglose, { tribunal: 'STS', numero: 1234, anio: 2021, sede: null })
+  // Los dos declarados respaldan una cita del texto: son los únicos que pueden ir en verde.
+  assert.ok(ecli.respalda)
+  assert.ok(roj.respalda)
+})
+
+test('el ejemplo precargado se presenta como inventado y vive en una sola fuente', async () => {
+  assert.match(web.EJEMPLO_BORRADOR, /ejemplo inventado/i)
+  const html = await readFile(new URL('../docs/index.html', import.meta.url), 'utf8')
+  // El HTML no lleva una segunda copia del ejemplo: los campos van vacíos y los
+  // rellena verificador.js.
+  assert.match(html, /<textarea[^>]*id="borrador-texto"[^>]*><\/textarea>/)
+  const campo = html.match(/<input[^>]*id="borrador-declarados"[^>]*>/)?.[0] ?? ''
+  assert.ok(campo, 'falta el campo de declarados')
+  assert.doesNotMatch(campo, /\svalue=/)
+  assert.ok(!html.includes(web.EJEMPLO_DECLARADOS))
+})
+
+test('un identificador con caracteres pegados no sale como forma correcta', () => {
+  for (const texto of ['ROJ: STS 1234/20212', 'Como dice la STS 1234/20212, el plazo…']) {
+    const res = web.analizarBorrador(texto, '')
+    assert.ok(!res.identificadores.some((i) => i.valido), texto)
+    assert.ok(res.citas.length >= 1, texto)
+    assert.ok(res.citas.every((c) => !c.respaldada), texto)
+  }
+  const conDeclarado = web.analizarBorrador('Como dice la STS 1234/20212.', 'STS 1234/2021')
+  assert.ok(conDeclarado.citas.every((c) => !c.respaldada))
+
+  const sufijo = web.analizarBorrador('Véase ECLI:ES:TS:2021:1234-B.', 'ECLI:ES:TS:2021:1234')
+  const enTexto = sufijo.identificadores.filter((i) => i.enTexto)
+  assert.equal(enTexto.length, 1)
+  assert.equal(enTexto[0].id, 'ECLI:ES:TS:2021:1234-B')
+  assert.equal(enTexto[0].valido, false)
+  assert.equal(sufijo.totalSinRespaldo, 1)
+})
+
+test('un ROJ con sede es forma correcta y su ECLI lo respalda', () => {
+  const res = web.analizarBorrador(
+    'Según la STSJ CAT 1234/2020 y la SAP M 1234/2020, procede.',
+    'ECLI:ES:TSJCAT:2020:1234, ROJ: SAP M 1234/2020',
+  )
+  assert.equal(res.totalSinRespaldo, 0)
+  const stsj = res.identificadores.find((i) => i.normalizado === 'STSJCAT1234/2020')
+  assert.ok(stsj?.valido)
+  assert.equal(stsj.desglose.sede, 'CAT')
+  assert.match(web.describirDesglose(stsj), /Sede CAT/)
+})
+
+test('leyes y repertorios privados declarados no salen como ROJ', () => {
+  const declarados = 'RJ 2019/1234, JUR 2020/1, AC 2019/5, RTC 1999/1, Ley 39/2015, LO 6/1985, RD 1/2021, RDL 5/2020'
+  const res = web.analizarBorrador('', declarados)
+  assert.equal(res.identificadores.length, 8)
+  for (const i of res.identificadores) {
+    assert.equal(i.valido, false, i.id)
+    assert.notEqual(i.tipo, 'ROJ', i.id)
+    assert.match(web.describirDesglose(i), /Forma incorrecta/, i.id)
+  }
+})
+
+test('el respaldo exige igualdad del identificador', () => {
+  const res = web.analizarBorrador('Véase ECLI:ES:TS:2021:12345.', 'ECLI:ES:TS:2021:1234')
+  assert.equal(res.totalSinRespaldo, 1)
+  const declarado = res.identificadores.find((i) => i.declarado)
+  assert.equal(declarado.respalda, false)
+})
+
+test('los textos prometen solo la forma: «Forma correcta» y la aclaración', () => {
+  const res = web.analizarBorrador('Véase la STS 1234/2021 (ECLI:ES:TS:2021:1234).', '')
+  for (const i of res.identificadores) {
+    const texto = web.describirDesglose(i)
+    assert.match(texto, /^Forma correcta/)
+    assert.doesNotMatch(texto, /válid/i)
+    // Sin declarar no respaldan nada: no pueden ir en verde.
+    assert.equal(i.respalda, false)
+  }
+  assert.match(web.AVISO_FORMA, /no comprueba que la resoluci[óo]n exista/)
+})
+
+test('un ECLI de otro país queda fuera de alcance, sin CENDOJ ni «Forma incorrecta»', () => {
+  const res = web.analizarBorrador('Véase ECLI:EU:C:2019:801 y ECLI:FR:CCASS:2020:C100123.', '')
+  assert.equal(res.identificadores.length, 2)
+  for (const i of res.identificadores) {
+    assert.equal(i.fueraDeAlcance, true, i.id)
+    assert.ok(!i.enlaces.some((e) => e.url === web.URL_CENDOJ), i.id)
+    const texto = web.describirDesglose(i)
+    assert.match(texto, /fuera de alcance \(solo jurisdicción española\)/)
+    assert.doesNotMatch(texto, /Forma (in)?correcta/)
+  }
+})
+
+test('el enlace europeo lleva al buscador ECLI de e-justice', () => {
+  assert.equal(
+    web.URL_ECLI_EU,
+    'https://e-justice.europa.eu/topics/legislation-and-case-law/european-case-law-identifier-ecli-search-engine_es',
+  )
+})
+
+test('accesibilidad: aria-live solo en el resumen y la página no depende de JavaScript para explicarse', async () => {
+  const html = await readFile(new URL('../docs/index.html', import.meta.url), 'utf8')
+  const resumen = html.match(/<div[^>]*id="verificador-resumen"[^>]*>/)?.[0] ?? ''
+  assert.match(resumen, /role="status"/)
+  assert.match(resumen, /aria-live="polite"/)
+  assert.equal((html.match(/aria-live=/g) ?? []).length, 1)
+  assert.ok(!html.includes('Evaluando borrador'))
+  assert.match(html, /<noscript>/)
+  assert.match(html, /no comprueba que la resoluci[óo]n exista/)
 })
 
 test('analizarBorrador señala identificadores mal formados y no confunde leyes con ROJ', () => {
   const res = web.analizarBorrador(
-    'Según la Ley 39/2015 y ECLI:ES:TS:21:1234, véase la SAP 55/2018.',
+    'Según la Ley 39/2015 y ECLI:ES:TS:21:1234, véase la ROJ: SAP 55/2018.',
     'sentencia inventada 2020',
   )
   // Ley 39/2015 no debe aparecer como ROJ
@@ -96,10 +201,16 @@ test('analizarBorrador señala identificadores mal formados y no confunde leyes 
   // ECLI con año de 2 cifras y el declarado inválido quedan marcados como inválidos
   const invalidos = res.identificadores.filter((i) => !i.valido)
   assert.equal(invalidos.length, 2)
-  // SAP 55/2018 sí es un ROJ válido aunque no esté respaldado
+  // ROJ: SAP 55/2018 sí es un ROJ válido aunque no esté respaldado
   const sap = res.identificadores.find((i) => i.tipo === 'ROJ')
-  assert.deepEqual(sap?.desglose, { tribunal: 'SAP', numero: 55, anio: 2018 })
-  assert.equal(res.totalSinRespaldo, 1)
+  assert.deepEqual(sap?.desglose, { tribunal: 'SAP', numero: 55, anio: 2018, sede: null })
+  // La SAP sin respaldo y el ECLI mal escrito, que también cuenta como cita sin respaldo.
+  assert.equal(res.totalSinRespaldo, 2)
+})
+
+test('un identificador declarado que es una ley no sale como ROJ', () => {
+  const res = web.analizarBorrador('Según la Ley 39/2015.', 'Ley 39/2015, RJ 2019/1234')
+  assert.ok(res.identificadores.every((i) => !i.valido && i.tipo !== 'ROJ'))
 })
 
 test('docs/ no usa APIs de inyección HTML ni llamadas de red y montarVerificador es inmune a XSS', async () => {
@@ -123,51 +234,263 @@ test('docs/ no usa APIs de inyección HTML ni llamadas de red y montarVerificado
     assert.ok(!patron.test(html), `Patrón prohibido ${patron} encontrado en docs/index.html`)
   }
 
-  // Simulación de DOM mínimo para verificar que una carga XSS entra solo por textContent
-  function crearNodoFalso(tag) {
-    const atributos = new Map()
-    const listeners = new Map()
-    return {
-      tagName: tag.toUpperCase(),
-      className: '',
-      value: '',
-      _text: '',
-      children: [],
-      set innerHTML(_v) {
-        throw new Error('Prohibido usar innerHTML')
-      },
-      set textContent(v) {
-        this._text = String(v)
-      },
-      get textContent() {
-        return this._text
-      },
-      setAttribute(k, v) {
-        if (k === 'href' && !/^https:\/\//.test(String(v))) {
-          throw new Error(`URL no permitida en href: ${v}`)
-        }
-        atributos.set(k, String(v))
-      },
-      getAttribute(k) {
-        return atributos.get(k) ?? null
-      },
-      appendChild(hijo) {
-        this.children.push(hijo)
-        return hijo
-      },
-      replaceChildren(...hijos) {
-        this.children = [...hijos]
-      },
-      addEventListener(ev, fn) {
-        listeners.set(ev, fn)
-      },
-      disparar(ev) {
-        listeners.get(ev)?.()
-      },
-      focus() {},
-    }
-  }
+  const { ids, creados, reloj } = montarFalso()
+  assert.equal(ids['verificador-citas'].children.length, 3)
 
+  // Inyección XSS en ambos campos
+  ids['borrador-texto'].value =
+    '<img src=x onerror=alert(1)> el Tribunal Supremo, en sentencia 44/2022, dijo <script>alert(1)</script>'
+  ids['borrador-declarados'].value = 'javascript:alert(1), <svg onload=alert(1)>'
+  ids['borrador-texto'].disparar('input')
+  reloj.avanzar()
+
+  assert.equal(ids['verificador-citas'].children.length, 1)
+  assert.equal(ids['verificador-ids'].children.length, 2)
+
+  // El texto peligroso acaba literal en textContent…
+  const textos = todosLosTextos(ids['verificador-ids'])
+  assert.ok(textos.includes('<svg onload=alert(1)>'))
+  // (el paréntesis final se recorta como puntuación de cierre)
+  assert.ok(textos.some((t) => t.startsWith('javascript:alert(1')))
+  // …y no crea ningún elemento fuera de los del propio verificador.
+  const permitidos = new Set(['LI', 'DIV', 'SPAN', 'CODE', 'P', 'A'])
+  for (const el of creados) assert.ok(permitidos.has(el.tagName), `Elemento creado: ${el.tagName}`)
+  assert.ok(!creados.some((el) => el.getAttribute('href')?.startsWith('javascript')))
+})
+
+test('el redibujado espera 300 ms tras la última tecla y limpia el temporizador', () => {
+  const { ids, reloj, ctrl } = montarFalso()
+  const antes = ids['verificador-resumen'].textContent
+
+  ids['borrador-texto'].value = 'Véase la STS 1/2020.'
+  ids['borrador-texto'].disparar('input')
+  ids['borrador-texto'].value = 'Véase la STS 1/2020 y la STS 2/2020.'
+  ids['borrador-texto'].disparar('input')
+  // Nada se redibuja mientras se escribe, y la tecla anterior canceló su temporizador.
+  assert.equal(ids['verificador-resumen'].textContent, antes)
+  assert.equal(reloj.pendientes(), 1)
+  assert.equal(reloj.ultimaEspera, 300)
+
+  reloj.avanzar()
+  assert.match(ids['verificador-resumen'].textContent, /^2 citas detectadas/)
+
+  ids['borrador-texto'].disparar('input')
+  ctrl.desmontar()
+  assert.equal(reloj.pendientes(), 0)
+})
+
+test('el verde de un identificador exige que esté declarado y respalde una cita', () => {
+  const { ids, reloj } = montarFalso()
+  ids['borrador-texto'].value = 'Véase ROJ: STS 1234/2021 y ROJ: STS 99/2020.'
+  ids['borrador-declarados'].value = 'ROJ: STS 1234/2021'
+  ids['borrador-texto'].disparar('input')
+  reloj.avanzar()
+
+  const items = ids['verificador-ids'].children
+  const porId = (id) => items.find((li) => todosLosTextos(li).includes(id))
+  assert.equal(porId('ROJ: STS 1234/2021').className, 'verif-item ok')
+  // El origen dice lo que hizo el usuario: declararlo, no comprobarlo.
+  assert.ok(todosLosTextos(porId('ROJ: STS 1234/2021')).includes('en texto y declarado como comprobado'))
+  // Forma correcta pero sin declarar: no es verde.
+  assert.notEqual(porId('ROJ: STS 99/2020').className, 'verif-item ok')
+  // La aclaración va junto a cada resultado de forma.
+  assert.ok(
+    todosLosTextos(porId('ROJ: STS 99/2020')).some((t) => /no comprueba que la resolución exista/.test(t)),
+  )
+})
+
+test('un número de sentencia sin «ROJ:» ni sede no se lista ni respalda como ROJ', () => {
+  const res = web.analizarBorrador(
+    'Como declara la STS 123/2020, de 12 de mayo, el plazo es de caducidad.',
+    'STS 123/2020, ECLI:ES:TS:2020:123',
+  )
+  assert.equal(res.totalSinRespaldo, 1)
+  assert.ok(!res.identificadores.some((i) => i.enTexto && /STS 123/.test(i.id)))
+  const corto = res.identificadores.find((i) => i.id === 'STS 123/2020')
+  assert.equal(corto.valido, false)
+  assert.equal(corto.respalda, false)
+  assert.match(web.describirDesglose(corto), /número de sentencia, no un ROJ/)
+})
+
+test('un identificador declarado con punto final respalda igual que sin él', () => {
+  // Entrada de la revisión adversarial: la lista decía «Forma correcta» y la cita «Sin respaldo».
+  const res = web.analizarBorrador('Véase ECLI:ES:TS:2021:1234.', 'ECLI:ES:TS:2021:1234.')
+  assert.equal(res.totalSinRespaldo, 0)
+  const declarado = res.identificadores.find((i) => i.declarado)
+  assert.equal(declarado.valido, true)
+  assert.equal(declarado.respalda, true)
+})
+
+test('el resumen habla de las citas detectadas y avisa de lo que no detecta', () => {
+  const { ids, reloj } = montarFalso()
+  ids['borrador-texto'].value = 'El Tribunal Supremo (ECLI:ES:TS:2021:1234) lo dice.'
+  ids['borrador-declarados'].value = 'ECLI:ES:TS:2021:1234'
+  ids['borrador-texto'].disparar('input')
+  reloj.avanzar()
+  assert.equal(
+    ids['verificador-resumen'].textContent,
+    `1 cita detectada · Todas las detectadas cuentan con respaldo declarado. ${web.AVISO_DETECTOR}`,
+  )
+  assert.equal(web.AVISO_DETECTOR, 'Puede haber citas que el detector no reconoce.')
+
+  ids['borrador-texto'].value = 'Sin citas.'
+  ids['borrador-texto'].disparar('input')
+  reloj.avanzar()
+  assert.equal(
+    ids['verificador-resumen'].textContent,
+    `0 citas de jurisprudencia detectadas en el borrador. ${web.AVISO_DETECTOR}`,
+  )
+})
+
+test('la página no dice «Todas cuentan con respaldo» si una cita va escondida tras un ECLI', () => {
+  const { ids, reloj } = montarFalso()
+  ids['borrador-texto'].value = 'El Tribunal Supremo (ECLI:ES:TS:2021:1234) y la sentencia 99/2020 lo dicen.'
+  ids['borrador-declarados'].value = 'ECLI:ES:TS:2021:1234'
+  ids['borrador-texto'].disparar('input')
+  reloj.avanzar()
+  assert.equal(ids['verificador-resumen'].textContent, '2 citas detectadas · 1 sin respaldo verificable.')
+})
+
+test('una tira larga de puntuación en los declarados se analiza en tiempo lineal', () => {
+  // Con /[.,;:)\]]+$/ esta entrada tardaba más de 30 s a 200 000 caracteres.
+  const n = 200000
+  const adverso = '.:)'.repeat(Math.ceil(n / 3)).slice(0, n - 1) + 'x'
+  const t0 = performance.now()
+  const res = web.analizarBorrador('', adverso)
+  const ms = performance.now() - t0
+  assert.equal(res.identificadores.length, 1)
+  assert.equal(res.identificadores[0].valido, false)
+  assert.ok(ms < 1000, `analizarBorrador tardó ${ms.toFixed(0)} ms`)
+})
+
+test('los campos no llevan maxlength: el verificador recorta y avisa', async () => {
+  const html = await readFile(new URL('../docs/index.html', import.meta.url), 'utf8')
+  const area = html.match(/<textarea[^>]*id="borrador-texto"[^>]*>/)?.[0] ?? ''
+  const campo = html.match(/<input[^>]*id="borrador-declarados"[^>]*>/)?.[0] ?? ''
+  assert.ok(area, 'falta el campo del borrador')
+  assert.ok(campo, 'falta el campo de declarados')
+  // Un maxlength corta el pegado en silencio en el navegador y la cita del final
+  // se pierde sin aviso (comprobado en Chrome con 100 145 caracteres).
+  assert.doesNotMatch(html, /maxlength/i)
+  assert.equal(web.MAX_TEXTO, 100000)
+  assert.equal(web.MAX_DECLARADOS, 20000)
+
+  // Un pegado más largo que el tope: se analiza solo lo que cabe y se dice.
+  const { ids, reloj } = montarFalso()
+  ids['borrador-texto'].value = 'a'.repeat(web.MAX_TEXTO) + ' la STS 1/2020.'
+  ids['borrador-declarados'].value = 'STS 1/2020,' + ' '.repeat(web.MAX_DECLARADOS)
+  ids['borrador-texto'].disparar('input')
+  reloj.avanzar()
+  const resumen = ids['verificador-resumen'].textContent
+  assert.match(resumen, /^0 citas de jurisprudencia detectadas/)
+  assert.match(resumen, /Texto recortado a 100000 caracteres\./)
+  assert.match(resumen, /Identificadores recortados a 20000 caracteres\./)
+
+  ids['borrador-texto'].value = 'la STS 1/2020.'
+  ids['borrador-declarados'].value = 'STS 1/2020'
+  ids['borrador-texto'].disparar('input')
+  reloj.avanzar()
+  assert.doesNotMatch(ids['verificador-resumen'].textContent, /recortad/)
+})
+
+test('la página lleva una CSP estricta y nada que esa CSP bloquee', async () => {
+  const [html, js] = await Promise.all([
+    readFile(new URL('../docs/index.html', import.meta.url), 'utf8'),
+    readFile(new URL('../docs/verificador.js', import.meta.url), 'utf8'),
+  ])
+  const csp = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1]
+  assert.equal(
+    csp,
+    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'",
+  )
+  // Va antes que cualquier recurso para que se aplique a todos.
+  assert.ok(html.indexOf('Content-Security-Policy') < html.indexOf('<link'))
+  // Sin manejadores ni scripts en línea, sin atributos style y sin estilos desde JS.
+  assert.doesNotMatch(html, /\son[a-z]+\s*=/i)
+  assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)[^>]*>/i)
+  assert.doesNotMatch(html, /\sstyle\s*=/i)
+  assert.doesNotMatch(js, /\.style\b|setAttribute\(\s*['"]style/)
+  // Los únicos recursos externos: el favicon en data: y el script del mismo origen.
+  const recursos = [...html.matchAll(/\s(?:src|href)="([^"]+)"/g)].map((m) => m[1])
+  const cargados = recursos.filter((u) => !/^(https:|#)/.test(u))
+  assert.deepEqual(
+    cargados.map((u) => (u.startsWith('data:') ? 'data:' : u)),
+    ['data:', './verificador.js'],
+  )
+})
+
+// ── DOM mínimo de pruebas ────────────────────────────────────────────────────
+
+function crearNodoFalso(tag) {
+  const atributos = new Map()
+  const listeners = new Map()
+  return {
+    tagName: tag.toUpperCase(),
+    className: '',
+    value: '',
+    _text: '',
+    children: [],
+    set innerHTML(_v) {
+      throw new Error('Prohibido usar innerHTML')
+    },
+    set textContent(v) {
+      this._text = String(v)
+    },
+    get textContent() {
+      return this._text
+    },
+    setAttribute(k, v) {
+      if (k === 'href' && !/^https:\/\//.test(String(v))) {
+        throw new Error(`URL no permitida en href: ${v}`)
+      }
+      atributos.set(k, String(v))
+    },
+    getAttribute(k) {
+      return atributos.get(k) ?? null
+    },
+    appendChild(hijo) {
+      this.children.push(hijo)
+      return hijo
+    },
+    replaceChildren(...hijos) {
+      this.children = [...hijos]
+    },
+    addEventListener(ev, fn) {
+      listeners.set(ev, fn)
+    },
+    disparar(ev) {
+      listeners.get(ev)?.()
+    },
+    focus() {},
+  }
+}
+
+function crearRelojFalso() {
+  const tareas = new Map()
+  let siguiente = 1
+  const reloj = {
+    ultimaEspera: null,
+    programar(fn, ms) {
+      reloj.ultimaEspera = ms
+      const id = siguiente++
+      tareas.set(id, fn)
+      return id
+    },
+    cancelar(id) {
+      tareas.delete(id)
+    },
+    pendientes: () => tareas.size,
+    avanzar() {
+      const lista = [...tareas.values()]
+      tareas.clear()
+      for (const fn of lista) fn()
+    },
+  }
+  return reloj
+}
+
+function montarFalso() {
+  const creados = []
   const ids = {
     'borrador-texto': crearNodoFalso('textarea'),
     'borrador-declarados': crearNodoFalso('input'),
@@ -179,19 +502,24 @@ test('docs/ no usa APIs de inyección HTML ni llamadas de red y montarVerificado
   }
   const docFalso = {
     getElementById: (id) => ids[id] ?? null,
-    createElement: (tag) => crearNodoFalso(tag),
+    createElement: (tag) => {
+      const el = crearNodoFalso(tag)
+      creados.push(el)
+      return el
+    },
   }
-
-  const ctrl = web.montarVerificador(docFalso)
+  const reloj = crearRelojFalso()
+  const ctrl = web.montarVerificador(docFalso, {
+    programar: reloj.programar,
+    cancelar: reloj.cancelar,
+  })
   assert.ok(ctrl)
-  assert.equal(ids['verificador-citas'].children.length, 3)
+  return { ids, creados, reloj, ctrl }
+}
 
-  // Inyección XSS en ambos campos
-  ids['borrador-texto'].value =
-    '<img src=x onerror=alert(1)> el Tribunal Supremo, en sentencia 44/2022, dijo <script>alert(1)</script>'
-  ids['borrador-declarados'].value = 'javascript:alert(1), <svg onload=alert(1)>'
-  ids['borrador-texto'].disparar('input')
-
-  assert.equal(ids['verificador-citas'].children.length, 1)
-  assert.equal(ids['verificador-ids'].children.length, 2)
-})
+function todosLosTextos(nodo) {
+  const fuera = []
+  if (nodo.textContent) fuera.push(nodo.textContent)
+  for (const hijo of nodo.children) fuera.push(...todosLosTextos(hijo))
+  return fuera
+}
