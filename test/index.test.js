@@ -635,9 +635,22 @@ test('tercer estado: un órgano o un tipo distintos del identificador dejan la c
     ['El TEDH, en su sentencia de 3 de marzo de 2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
     // Un juzgado de lo penal no es uno de primera instancia de Madrid.
     ['La SJP de 3 de marzo de 2021 (ROJ: SJPI M 1234/2021) dice X.', 'ROJ: SJPI M 1234/2021'],
+    // La forma coloquial dentro de la cita: «del Supremo», «del Constitucional», «la AN», «la AP de X».
+    ['La sentencia del Supremo 9/2021 (ECLI:ES:AN:2021:9) dice X.', 'ECLI:ES:AN:2021:9'],
+    ['La sentencia del Constitucional 190/2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
+    ['La sentencia del Supremo de 3 de mayo de 2021 (ECLI:ES:AN:2021:9) dice X.', 'ECLI:ES:AN:2021:9'],
+    ['La sentencia de la AN 9/2021 (ECLI:ES:TS:2021:5) dice X.', 'ECLI:ES:TS:2021:5'],
+    ['La sentencia de la AP de Madrid 9/2021 (ECLI:ES:APB:2021:5) dice X.', 'ECLI:ES:APB:2021:5'],
+    ['La sentencia atribuida al Supremo 9/2021 (ECLI:ES:AN:2021:9) dice X.', 'ECLI:ES:AN:2021:9'],
   ]
   for (const [t, d] of rojo) assert.ok(soloRojo(t, d), t)
   const ambar = [
+    ['La sentencia de la AP de Madrid 9/2021 (ECLI:ES:APM:2021:5) dice X.', 'ECLI:ES:APM:2021:5'],
+    ['La sentencia del Supremo 9/2021 (ECLI:ES:TS:2021:9) dice X.', 'ECLI:ES:TS:2021:9'],
+    // «AN» y «AP» solo en mayúsculas y como palabra entera.
+    ['La sentencia de la an 9/2021 (ECLI:ES:TS:2021:5) dice X.', 'ECLI:ES:TS:2021:5'],
+    ['La sentencia de la ap 9/2021 (ECLI:ES:TS:2021:5) dice X.', 'ECLI:ES:TS:2021:5'],
+    ['La sentencia de APELACIÓN 9/2021 (ECLI:ES:TS:2021:5) dice X.', 'ECLI:ES:TS:2021:5'],
     ['El ATS de 3 de marzo de 2021 (ECLI:ES:TS:2021:1234A) dice X.', 'ECLI:ES:TS:2021:1234A'],
     ['La SAP Madrid 55/2021 (ECLI:ES:APM:2021:1234) dice X.', 'ECLI:ES:APM:2021:1234'],
     ['La STSJ Cataluña 55/2021 (ECLI:ES:TSJCAT:2021:1234) dice X.', 'ECLI:ES:TSJCAT:2021:1234'],

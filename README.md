@@ -94,20 +94,22 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
   de sentencia no tiene por qué coincidir con el del ECLI y el texto puede pegar el ECLI
   de otra resolución, pero basta con comprobar que es la misma. Las demás citas salen
   sin `juntoA`, como en la 1.0. En el verificador web van aparte, en ámbar, con su
-  propio recuento. **El ámbar nunca tapa una contradicción que se pueda comprobar a
-  máquina:** solo se usa si nada la contradice. Por eso no llevan `juntoA`, y siguen
-  en rojo:
+  propio recuento. **El ámbar no se usa si el detector ve una contradicción de año,
+  órgano, sede o tipo** (lo que no ve está más abajo, en «Lo que todavía no
+  reconoce»). Por eso no llevan `juntoA`, y siguen en rojo:
   - la cita cuyo año (del número/año, de la fecha larga o corta, también la del hueco)
     no es el del ECLI o ROJ de detrás, y la que no nombra ningún año;
-  - la que nombra otro órgano: `STS`, `ATS`, «TS» o «Tribunal Supremo» piden un ECLI
-    o ROJ del TS; `SAN`/`AAN`, «AN» o «Audiencia Nacional», de la AN; `STC`/`ATC`,
-    «TC» o «Tribunal Constitucional», del TC; `STSJ` o «Tribunal Superior de
-    Justicia», de un TSJ; `SAP` o «Audiencia Provincial», de una AP; el TJUE o un
-    «asunto C-», `ECLI:EU:C`; un «asunto T-», `ECLI:EU:T`. «El alto tribunal» admite
-    el TS, el TC, el TJUE o el TEDH, no otro. La abreviatura con la que empieza la
-    cita cuenta también en minúsculas («la sts 99/2021»); dentro de la cita, solo en
-    mayúsculas («San Sebastián» no es una SAN). «AN» y «AP» cuentan también justo
-    delante de la cita («la AN, en sentencia 9/2021»);
+  - la que nombra otro órgano: `STS`, `ATS`, «TS», «Tribunal Supremo» o «el/del/al
+    Supremo» piden un ECLI o ROJ del TS; `SAN`/`AAN`, «AN» o «Audiencia Nacional», de
+    la AN; `STC`/`ATC`, «TC», «Tribunal Constitucional» o «el/del/al Constitucional»,
+    del TC; `STSJ` o «Tribunal Superior de Justicia», de un TSJ; `SAP`, «AP» o
+    «Audiencia Provincial», de una AP; el TJUE o un «asunto C-», `ECLI:EU:C`; un
+    «asunto T-», `ECLI:EU:T`. «El alto tribunal» admite el TS, el TC, el TJUE o el
+    TEDH, no otro. La abreviatura con la que empieza la cita cuenta también en
+    minúsculas («la sts 99/2021»); dentro de la cita, las abreviaturas y las siglas,
+    solo en mayúsculas y como palabra entera («San Sebastián» no es una SAN, ni
+    «APELACIÓN» una AP). «AN» y «AP» cuentan dentro de la cita («la sentencia de la AP
+    de Madrid 9/2021») y justo delante de ella («la AN, en sentencia 9/2021»);
   - la que nombra otra sede: la provincia de una AP o un juzgado (`SAP Madrid`, «AP
     de A Coruña») o la comunidad de un TSJ (`STSJ de Euskadi`) tienen que ser la sede
     del ECLI o ROJ (`APM`, `APC`, `TSJPV`). El mapa cubre las 50 provincias, Ceuta y
@@ -116,8 +118,8 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
     también por ella («Oviedo», «San Sebastián»). Un TSJ con varias sedes se compara
     por comunidad («STSJ de Andalucía (Sevilla)» es `TSJAND`). La sección de la AP de
     Cádiz en Ceuta publica como `APCE` y la de Málaga en Melilla como `APML`, así que
-    «Cádiz» admite las dos; los asuntos de Ceuta y Melilla en el TSJ son del de
-    Andalucía. Si el identificador no lleva sede, o la cita nombra un lugar que no
+    «Cádiz» admite `APCA` y `APCE`, y «Málaga», `APMA` y `APML`; los asuntos de Ceuta
+    y Melilla en el TSJ son del de Andalucía. Si el identificador no lleva sede, o la cita nombra un lugar que no
     está en el mapa, no hay nada que comparar;
   - la que nombra otro tipo: un auto (`ATS`, `AATS`, «auto»…) pide un ECLI acabado en
     «A» o el ROJ de un auto, y una sentencia, lo contrario. Un ECLI de la UE no dice
@@ -145,7 +147,7 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
   nombre de un tribunal o un «Asunto:» de encabezado sí corta, y dos saltos seguidos
   cortan siempre.
 - **Nombres desarrollados y coloquiales**: «el Tribunal Supremo…», «el Constitucional…»,
-  «el TC…», «el alto tribunal…».
+  «la sentencia del Supremo…», «el TC…», «el alto tribunal…».
 - **Fechas largas**: «sentencia del Tribunal Supremo de 12 de marzo de 2019».
 - **Asuntos del TJUE** (`asunto C-415/2011`) y repertorios **Aranzadi** (`RJ 2019/1234`).
 
@@ -165,7 +167,25 @@ Lo que detecta como cita lo marca mientras no tenga su identificador declarado, 
 hay formas que no detecta: en una lista solo separa los elementos que son número/año
 («las SSTS de 3 y 5 de mayo de 2020» es una sola cita), no separa los asuntos
 acumulados del TJUE («asuntos acumulados C-1/20 y C-2/20») y no conoce los juzgados
-centrales ni los tribunales militares.
+centrales ni los tribunales militares. Además:
+
+- Tras una abreviatura, el número tiene que llegar en 25 caracteres: no detecta
+  `SAP de Madrid (Sección 28.ª) 9/2021`, `SAP de Barcelona, Sección 15.ª, 120/2021`,
+  `STSJ de Andalucía (Sevilla), Sala de lo Social, 1200/2020` ni
+  `SAP de Santa Cruz de Tenerife 9/2021`.
+- Tras una abreviatura no lee el número con espacios (`STS 99 / 2021`) ni la fecha
+  con guiones o puntos (`STS 12-5-2020`, `STS 12.5.2020`).
+- Quedan en rojo aunque lleven su identificador: la cita con el recurso por medio
+  («STS 99/2021 (rec. 4567/2019) (ECLI:…)»), con guion o punto y coma antes del
+  identificador, con «de fecha» o con una fecha corta por medio («STS 99/2021, de
+  03/05/2021 (ECLI:…)»); la fecha de una STJUE seguida de su asunto («STJUE de 3 de
+  marzo de 2021, asunto C-415/19 (ECLI:EU:C:…)»), y la cita junto a un ECLI del TJUE
+  escrito sin «ECLI:» («(EU:C:2021:164)»).
+- El ámbar no compara el órgano de un juzgado escrito en prosa («la sentencia del
+  Juzgado de lo Penal 9/2021» junto a un ECLI de la AN) ni el de «la Audiencia de X»,
+  ni la sede escrita tras la sección o tras una coma («SAP (Sección 1.ª) de Madrid
+  9/2021», «SAP, Madrid, 9/2021» junto a un ECLI de Barcelona).
+
 Que `citasSinRespaldo` devuelva una lista vacía no prueba que el texto no cite nada:
 sigue haciendo falta que lo lea una persona.
 

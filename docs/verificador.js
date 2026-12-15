@@ -576,14 +576,17 @@ function organoDeAbreviatura(abreviatura) {
  */
 const ALTO_TRIBUNAL = ['TS', 'TC', 'EU:C', 'CE:ECHR']
 const ORGANOS_POR_NOMBRE = [
-  [/tribunal\s+supremo|\bel\s+supremo\b/gi, ['TS']],
+  // «el Supremo», «del Supremo», «al Supremo»: el artículo, también contraído.
+  [/tribunal\s+supremo|\b(?:d?el|al)\s+supremo\b/gi, ['TS']],
   [/\bTS\b/g, ['TS']],
-  [/tribunal\s+constitucional|\bel\s+constitucional\b/gi, ['TC']],
+  [/tribunal\s+constitucional|\b(?:d?el|al)\s+constitucional\b/gi, ['TC']],
   [/\bTC\b/g, ['TC']],
   [/tribunal\s+superior\s+de\s+justicia/gi, ['TSJ']],
   [/\bTSJ\b/g, ['TSJ']],
   [/audiencia\s+provincial/gi, ['AP']],
+  [/\bAP\b/g, ['AP']],
   [/audiencia\s+nacional/gi, ['AN']],
+  [/\bAN\b/g, ['AN']],
   [/tribunal\s+de\s+justicia\s+de\s+la\s+uni[óo]n/gi, ['EU:C']],
   [/\bTJUE\b|\bTJCE\b/g, ['EU:C']],
   [/tribunal\s+general/gi, ['EU:T']],
