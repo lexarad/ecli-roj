@@ -96,16 +96,33 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
   sin `juntoA`, como en la 1.0. En el verificador web van aparte, en ámbar, con su
   propio recuento. **El ámbar nunca tapa una contradicción que se pueda comprobar a
   máquina:** solo se usa si nada la contradice. Por eso no llevan `juntoA`, y siguen
-  en rojo, la cita cuyo año (del número/año, de la fecha larga o corta, también la del
-  hueco) no es el del ECLI o ROJ de detrás, la que no nombra ningún año, los elementos
-  de una lista, la que está separada por dos saltos de línea y un ECLI o ROJ mal formado.
-  El año de un asunto del TJUE («C-415/11») es el de su entrada: puede ser anterior al
-  del ECLI, nunca posterior.
+  en rojo:
+  - la cita cuyo año (del número/año, de la fecha larga o corta, también la del hueco)
+    no es el del ECLI o ROJ de detrás, y la que no nombra ningún año;
+  - la que nombra otro órgano: `STS`, `ATS` o «Tribunal Supremo» piden un ECLI o ROJ
+    del TS; `SAN`/`AAN` o «Audiencia Nacional», de la AN; `STC`/`ATC` o «Tribunal
+    Constitucional», del TC; `STSJ` o «Tribunal Superior de Justicia», de un TSJ;
+    `SAP` o «Audiencia Provincial», de una AP; el TJUE o un «asunto C-», `ECLI:EU:C`;
+    un «asunto T-», `ECLI:EU:T`;
+  - la que nombra otro tipo: un auto (`ATS`, `AATS`, «auto»…) pide un ECLI acabado en
+    «A» o el ROJ de un auto, y una sentencia, lo contrario. Un ECLI de la UE no dice
+    el tipo;
+  - dos citas de número distinto junto al mismo identificador: las dos;
+  - los elementos de una lista, la que está separada por dos saltos de línea y un ECLI
+    o ROJ mal formado.
+
+  Si la cita no nombra órgano ni tipo, basta el año. El año de un asunto del TJUE
+  («C-415/11», también con guion duro) es el de su entrada: ante un `ECLI:EU:` puede
+  ser anterior al del ECLI, nunca posterior.
 - **Abreviaturas** con lugar, «núm.» o «n.º» por medio: `SAP Barcelona núm. 55/2018`;
   en plural (`SSTS`, `SSTC`, `SSAP`, `AATS`…) y en listas: en `las STS 1234/2021 y
   99/2020` o `sentencias 12/2020 y 45/2021` cada número/año es una cita aparte.
-- «n.º», «N.ª», «4.ª» o «Sala 1.ª», el **punto de millar** (`1.234/2021`) y un
-  **salto de línea suelto** (el de un PDF pegado) no cortan la cita; dos saltos seguidos sí.
+  «autos» en plural no: «en los autos 123/2020» es el número del procedimiento.
+- «n.º», «N.ª», «4.ª» o «Sala 1.ª» y el **punto de millar** (`1.234/2021`) no cortan
+  la cita. Un **salto de línea suelto** (el de un PDF pegado) tampoco, si la cita ya
+  ha empezado: entre la abreviatura, «sentencia» o «auto» y su número o fecha. Tras el
+  nombre de un tribunal o un «Asunto:» de encabezado sí corta, y dos saltos seguidos
+  cortan siempre.
 - **Nombres desarrollados y coloquiales**: «el Tribunal Supremo…», «el Constitucional…»,
   «el TC…», «el alto tribunal…».
 - **Fechas largas**: «sentencia del Tribunal Supremo de 12 de marzo de 2019».
@@ -125,7 +142,8 @@ nombrado.
 
 Lo que detecta como cita lo marca mientras no tenga su identificador declarado, pero
 hay formas que no detecta: en una lista solo separa los elementos que son número/año
-(«las SSTS de 3 y 5 de mayo de 2020» es una sola cita), y no conoce los juzgados
+(«las SSTS de 3 y 5 de mayo de 2020» es una sola cita), no separa los asuntos
+acumulados del TJUE («asuntos acumulados C-1/20 y C-2/20») y no conoce los juzgados
 centrales ni los tribunales militares.
 Que `citasSinRespaldo` devuelva una lista vacía no prueba que el texto no cite nada:
 sigue haciendo falta que lo lea una persona.
@@ -172,6 +190,19 @@ este paquete te obliga a dar.
 - `ecliDesdeRoj` devuelve `null` para cualquier juzgado: su ROJ se compara solo como
   ROJ, así que `ECLI:ES:JPI:2020:1` no respalda a `SJPI 1/2020` (declarar el ROJ tal
   cual sí lo respalda).
+
+### Cambios sobre la 1.0 que notará quien ya la usa
+
+- `detectarCitas` y `citasSinRespaldo` devuelven **más citas**: plurales (`SSTS`,
+  `AATS`…), «n.º», punto de millar, salto de línea suelto, «Roj» sin dos puntos.
+  «autos» en plural, en cambio, ya no es cita.
+- Los **elementos de una lista** salen como citas propias y a secas: en `las STS
+  1234/2021 y 99/2020`, la segunda cita es `99/2020`, sin abreviatura.
+- `RE_ROJ`, `esRoj`, `parseRoj` y `normalizarIdentificador` aceptan el prefijo sin dos
+  puntos (`ROJ STS 1234/2021`, como lo publica el CENDOJ).
+- Una cita de `citasSinRespaldo` puede llevar la clave **`juntoA`**: una comparación
+  estricta de objetos (`deepEqual` contra `{ cita, indice }`) deja de pasar en esas
+  citas. Las que no la llevan conservan la forma de la 1.0.
 
 ## Tests
 

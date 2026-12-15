@@ -486,6 +486,29 @@ test('A3: un salto de línea suelto cuenta como espacio; dos cortan', () => {
   assert.deepEqual(citasTrasLaPrimera('la sentencia\n\n190/2020'), [])
 })
 
+test('el salto suelto solo une dentro de una cita: los encabezados no son cita', () => {
+  assert.deepEqual(citasTrasLaPrimera('AL TRIBUNAL SUPREMO\nSala de lo Civil\nRecurso de casación 1234/2020'), [])
+  assert.deepEqual(citasTrasLaPrimera('Asunto: Recurso\nFecha: 12/05/2020'), [])
+  assert.deepEqual(citasTrasLaPrimera('Ante la Audiencia Provincial\nde Madrid, el 12 de mayo de 2020'), [])
+  // En la misma línea, el tribunal con su fecha sigue siendo cita.
+  assert.deepEqual(citasTrasLaPrimera('El Tribunal Supremo de 12 de mayo de 2020 lo dijo.'), [
+    'Tribunal Supremo de 12 de mayo de 2020',
+  ])
+  assert.deepEqual(citasTrasLaPrimera('el auto\n12/2020'), ['auto\n12/2020'])
+})
+
+test('«autos» en plural es el procedimiento, no una cita', () => {
+  assert.deepEqual(citasTrasLaPrimera('Así consta en los autos 123/2020.'), [])
+  assert.deepEqual(citasTrasLaPrimera('En los autos de juicio ordinario núm. 456/2019.'), [])
+  assert.deepEqual(citasTrasLaPrimera('Unidos a los autos de 3 de marzo de 2021.'), [])
+  // Los autos en plural se citan con su abreviatura o con el tribunal.
+  assert.deepEqual(citasTrasLaPrimera('Los AATS 12/2020 y 13/2020.'), ['AATS 12/2020', '13/2020'])
+  assert.deepEqual(citasTrasLaPrimera('Los autos del Tribunal Supremo de 3 de marzo de 2021.'), [
+    'Tribunal Supremo de 3 de marzo de 2021',
+  ])
+  assert.deepEqual(citasTrasLaPrimera('El auto 12/2020 inadmite.'), ['auto 12/2020'])
+})
+
 test('tercer estado: una cita en prosa junto a un identificador declarado', () => {
   const declarados = ['ECLI:ES:TS:2020:1234']
   const r = citasSinRespaldo('La STS 123/2020, de 12 de mayo (ECLI:ES:TS:2020:1234), fija el plazo.', declarados)
@@ -584,6 +607,82 @@ test('tercer estado: un ECLI o ROJ mal formado no pasa a «junto a»', () => {
   ])
 })
 
+/** ¿La única cita sin respaldo de `t` sale en rojo (sin `juntoA`)? */
+function soloRojo(t, d) {
+  const r = citasSinRespaldo(t, [d])
+  return r.length === 1 && !('juntoA' in r[0])
+}
+
+test('tercer estado: un órgano o un tipo distintos del identificador dejan la cita en rojo', () => {
+  const rojo = [
+    ['La STS 99/2021 (ECLI:ES:AN:2021:1234) dice X.', 'ECLI:ES:AN:2021:1234'],
+    ['La SAP Madrid 55/2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
+    ['El ATS de 3 de marzo de 2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
+    ['La STC 190/2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
+    ['El Tribunal Constitucional, en su sentencia 190/2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
+    ['La STS 99/2021 (ECLI:ES:TS:2021:1234A) dice X.', 'ECLI:ES:TS:2021:1234A'],
+    ['El asunto C-415/11 (ECLI:ES:TS:2013:164) dice X.', 'ECLI:ES:TS:2013:164'],
+    // Igual con un ROJ: su abreviatura da el órgano y el tipo.
+    ['La STS 99/2021 (ROJ: SAN 1234/2021) dice X.', 'ROJ: SAN 1234/2021'],
+    ['La STS 99/2021 (ROJ: ATS 1234/2021) dice X.', 'ROJ: ATS 1234/2021'],
+    ['La SAP Madrid 55/2021 (ROJ: STSJ M 1234/2021) dice X.', 'ROJ: STSJ M 1234/2021'],
+    ['El auto del Tribunal Supremo de 3 de marzo de 2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
+    ['Las AATS 1/2021 (ECLI:ES:TS:2021:1234) dicen X.', 'ECLI:ES:TS:2021:1234'],
+    ['La sentencia de la Audiencia Nacional 9/2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
+    ['El asunto T-415/11 (ECLI:EU:C:2013:164) dice X.', 'ECLI:EU:C:2013:164'],
+    ['El TEDH, en su sentencia de 3 de marzo de 2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
+    // Un juzgado de lo penal no es uno de primera instancia de Madrid.
+    ['La SJP de 3 de marzo de 2021 (ROJ: SJPI M 1234/2021) dice X.', 'ROJ: SJPI M 1234/2021'],
+  ]
+  for (const [t, d] of rojo) assert.ok(soloRojo(t, d), t)
+  const ambar = [
+    ['El ATS de 3 de marzo de 2021 (ECLI:ES:TS:2021:1234A) dice X.', 'ECLI:ES:TS:2021:1234A'],
+    ['La SAP Madrid 55/2021 (ECLI:ES:APM:2021:1234) dice X.', 'ECLI:ES:APM:2021:1234'],
+    ['La STSJ Cataluña 55/2021 (ECLI:ES:TSJCAT:2021:1234) dice X.', 'ECLI:ES:TSJCAT:2021:1234'],
+    ['La SAP Madrid 55/2021 (ROJ: SAP M 1234/2021) dice X.', 'ROJ: SAP M 1234/2021'],
+    ['El AAP de Madrid de 3 de marzo de 2021 (ROJ: AAP M 1234/2021) dice X.', 'ROJ: AAP M 1234/2021'],
+    ['Las SSTS 99/2021 (ECLI:ES:TS:2021:1234) lo dicen.', 'ECLI:ES:TS:2021:1234'],
+    ['El Tribunal General, en el asunto T-415/11 (ECLI:EU:T:2013:164), lo resolvió.', 'ECLI:EU:T:2013:164'],
+    // Sin órgano ni tipo basta el año; un ECLI de la UE no dice el tipo.
+    ['Así lo dijo la resolución 99/2021 (ECLI:ES:AN:2021:1234).', 'ECLI:ES:AN:2021:1234'],
+    ['La sentencia del TJUE de 3 de marzo de 2021 (ECLI:EU:C:2021:164) lo dice.', 'ECLI:EU:C:2021:164'],
+  ]
+  for (const [t, d] of ambar) assert.equal(citasSinRespaldo(t, [d])[0]?.juntoA, d, t)
+})
+
+test('tercer estado: el guion duro del asunto del TJUE cuenta como guion', () => {
+  const tjue = 'ECLI:EU:C:2013:164'
+  for (const guion of ['\u2011', '\u2010']) {
+    const t = `El TJUE, en el asunto C${guion}415/11 (ECLI:EU:C:2013:164), lo resolvió.`
+    assert.equal(citasSinRespaldo(t, [tjue])[0].juntoA, tjue, JSON.stringify(guion))
+    assert.ok(soloRojo(`El TJUE, en el asunto C${guion}415/15 (ECLI:EU:C:2013:164), lo resolvió.`, tjue))
+    // El asunto da el órgano también con guion duro: no es del Supremo.
+    assert.ok(soloRojo(`El asunto C${guion}415/13 (ECLI:ES:TS:2013:164) dice X.`, 'ECLI:ES:TS:2013:164'))
+  }
+})
+
+test('tercer estado: un identificador junto a dos citas de número distinto las deja en rojo', () => {
+  const d = ['ECLI:ES:TS:2021:1234']
+  const dos = citasSinRespaldo('La STS 1/2021 (ECLI:ES:TS:2021:1234) y la STS 2/2021 (ECLI:ES:TS:2021:1234) dicen X.', d)
+  assert.deepEqual(dos.map((c) => c.cita), ['STS 1/2021', 'STS 2/2021'])
+  assert.ok(dos.every((c) => !('juntoA' in c)))
+  // También si el segundo es el ROJ de la misma resolución.
+  const mezcla = citasSinRespaldo(
+    'La STS 1/2021 (ECLI:ES:TS:2021:1234) y la STS 2/2021 (ROJ: STS 1234/2021) dicen X.',
+    [...d, 'ROJ: STS 1234/2021'],
+  )
+  assert.ok(mezcla.every((c) => !('juntoA' in c)))
+  // La misma cita repetida con su identificador sigue en ámbar; el millar no cambia el número.
+  const repetida = citasSinRespaldo('La STS 1.234/2021 (ECLI:ES:TS:2021:1234). Como dice la STS 1234/2021 (ECLI:ES:TS:2021:1234), X.', d)
+  assert.equal(repetida.length, 2)
+  assert.ok(repetida.every((c) => c.juntoA === d[0]))
+  // Muchas citas con el mismo identificador se resuelven en tiempo lineal.
+  const t = 'La STS 1/2021 (ECLI:ES:TS:2021:1234) dice X. '.repeat(5000)
+  const t0 = performance.now()
+  citasSinRespaldo(t, d)
+  assert.ok(performance.now() - t0 < 1500)
+})
+
 test('una cita seguida de muchos espacios no retrocede en tiempo cuadrático', () => {
   // Con dos tramos de espacios solapados tras la cita, 99 000 espacios tardaban unos 10 s.
   for (const relleno of [' ', '\t', ' )', ') ', ' ,']) {
@@ -624,6 +723,8 @@ test('la detección del texto sigue siendo lineal a 100.000 y 500.000 caracteres
     `sentencia ${'n.º '.repeat(25000)}`,
     `${'STS 1/2020 y '.repeat(8000)}`,
     `sentencia${'\n '.repeat(50000)}`,
+    `Tribunal Supremo${'\nSala '.repeat(20000)}`,
+    `Asunto: ${'Recurso\n'.repeat(12000)}`,
   ]
   for (const a of adversos) {
     const t0 = performance.now()

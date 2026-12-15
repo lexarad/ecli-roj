@@ -435,6 +435,19 @@ test('en la página, un año que contradice al identificador sale en rojo, no en
   assert.equal(res.citas[0].juntoA, null)
 })
 
+test('en la página, un órgano o un tipo que contradicen al identificador salen en rojo', () => {
+  for (const [t, d] of [
+    ['La STS 99/2021 (ECLI:ES:AN:2021:1234) dice X.', 'ECLI:ES:AN:2021:1234'],
+    ['La STS 99/2021 (ECLI:ES:TS:2021:1234A) dice X.', 'ECLI:ES:TS:2021:1234A'],
+  ]) {
+    const res = web.analizarBorrador(t, d)
+    assert.equal(res.totalSinRespaldo, 1, t)
+    assert.equal(res.totalJunto, 0, t)
+  }
+  const bien = web.analizarBorrador('La STS 99/2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234')
+  assert.equal(bien.totalJunto, 1)
+})
+
 test('un ECLI mal formado junto a uno declarado sigue contando sin respaldo', () => {
   const res = web.analizarBorrador('ECLI:ES:TS:21:99 (ECLI:ES:TS:2020:1234)', 'ECLI:ES:TS:2020:1234')
   assert.equal(res.totalSinRespaldo, 1)
