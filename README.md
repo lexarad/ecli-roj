@@ -55,17 +55,18 @@ parseEcli('ECLI:ES:TS:2021:1234')
 | `ecliDesdeRoj(id)` | ECLI que corresponde a un ROJ (`STSJ CAT 1234/2020` → `ECLI:ES:TSJCAT:2020:1234`), o `null`; también `null` si el ROJ es de un TSJ o una Audiencia Provincial sin sede, o de un juzgado. |
 | `claveResolucion(id)` | Clave común de un ECLI y su ROJ, para saber si son la misma resolución. Un ROJ de juzgado se compara solo como ROJ. |
 | `identificadoresEnTexto(texto)` | Los ECLI y ROJ completos que aparecen en un texto. |
-| `normalizarIdentificador(id)` | Colapsa `ROJ: STS 1234/2021` y `sts 1234/2021`. |
+| `normalizarIdentificador(id)` | Colapsa `ROJ: STS 1234/2021`, `Roj STS 1234/2021` y `sts 1234/2021`. Es solo una forma de escritura: para el respaldo ya no equivalen (eso lo decide `claveResolucion`, y `STS 1234/2021` sin `ROJ:` no es un ROJ). |
 | `citaJurisprudencia(texto)` | ¿El texto cita alguna resolución concreta? |
 | `detectarCitas(texto)` → `[{ cita, indice }]` | Todas las referencias encontradas. |
-| `citasSinRespaldo(texto, declarados)` | Las que **no** respalda ningún identificador. |
+| `citasSinRespaldo(texto, declarados)` → `[{ cita, indice, juntoA? }]` | Las que **no** respalda ningún identificador. `juntoA` solo aparece en una cita en prosa con un identificador declarado justo detrás (véase abajo). |
 
 También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
 
 ## Qué reconoce
 
 - **ECLI**: `ECLI:ES:TS:2021:1234`, `ECLI:EU:C:2019:801`.
-- **ROJ** del CENDOJ: `ROJ: STS 1234/2021` y la sede entre el tipo y el número
+- **ROJ** del CENDOJ: `ROJ: STS 1234/2021` (también `Roj STS 1234/2021`, sin los dos
+  puntos, y la forma `Roj: STS 1/2020 - ECLI:ES:TS:2020:1`) y la sede entre el tipo y el número
   (`SAP M 1234/2020`, `STSJ CAT 1234/2020`, `STSJ M 9537/2023`, `SJM A 1014/2017`).
   Solo con los tipos de resolución de órganos españoles (sentencia `S` o auto `A` de
   TS, AN, TC, TSJ, AP y juzgados) y años de 1979 al año siguiente al actual. `RJ 2019/1234`
@@ -86,7 +87,19 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
   del identificador («STS de 12 de mayo de 2020 (ECLI:…)») cuenta como cita propia y
   se marca: nada en el texto la ata a ese ECLI. Lo que no detecta como cita no se
   marca nunca (véase más abajo).
-- **Abreviaturas** con lugar o «núm.» por medio: `SAP Barcelona núm. 55/2018`.
+- **Junto a un identificador declarado**: una cita en prosa sin identificador propio
+  que lleva justo detrás, tras coma o entre paréntesis, una cita respaldada
+  («STS 123/2020, de 12 de mayo (ECLI:ES:TS:2020:1234)») sigue saliendo en
+  `citasSinRespaldo`, con `juntoA: 'ECLI:ES:TS:2020:1234'`. No es respaldo: el número
+  de sentencia no tiene por qué coincidir con el del ECLI y el texto puede pegar el ECLI
+  de otra resolución, pero basta con comprobar que es la misma. Las demás citas salen
+  sin `juntoA`, como en la 1.0. En el verificador web van aparte, en ámbar, con su
+  propio recuento.
+- **Abreviaturas** con lugar, «núm.» o «n.º» por medio: `SAP Barcelona núm. 55/2018`;
+  en plural (`SSTS`, `SSTC`, `SSAP`, `AATS`…) y en listas: en `las STS 1234/2021 y
+  99/2020` o `sentencias 12/2020 y 45/2021` cada número/año es una cita aparte.
+- «n.º», «N.ª», «4.ª» o «Sala 1.ª», el **punto de millar** (`1.234/2021`) y un
+  **salto de línea suelto** (el de un PDF pegado) no cortan la cita; dos saltos seguidos sí.
 - **Nombres desarrollados y coloquiales**: «el Tribunal Supremo…», «el Constitucional…»,
   «el TC…», «el alto tribunal…».
 - **Fechas largas**: «sentencia del Tribunal Supremo de 12 de marzo de 2019».
@@ -105,10 +118,21 @@ nombrado.
 ### Lo que todavía no reconoce
 
 Lo que detecta como cita lo marca mientras no tenga su identificador declarado, pero
-hay formas que no detecta: plurales y listas (`SSTS 12/2020 y 34/2021`), «n.º», el
-punto de millar en el número, un salto de línea en medio de la cita o `ROJ STS …` sin
-dos puntos. Que `citasSinRespaldo` devuelva una lista vacía no prueba que el texto no
-cite nada: sigue haciendo falta que lo lea una persona.
+hay formas que no detecta: en una lista solo separa los elementos que son número/año
+(«las SSTS de 3 y 5 de mayo de 2020» es una sola cita), y no conoce los juzgados
+centrales ni los tribunales militares.
+Que `citasSinRespaldo` devuelva una lista vacía no prueba que el texto no cite nada:
+sigue haciendo falta que lo lea una persona.
+
+### Verificador web
+
+En el campo de identificadores comprobados no hay prosa, así que `STS 1234/2021` se lee
+como `ROJ: STS 1234/2021`. En el texto, en cambio, `STS 1234/2021` sin `ROJ:` sigue
+siendo un número de sentencia: no queda respaldado aunque declares ese ROJ, y la página
+lo explica junto a la cita. La biblioteca no hace esta lectura: a `citasSinRespaldo`
+hay que pasarle el ROJ con su prefijo. En un navegador sin lookbehind en las
+expresiones regulares (Safari anterior a 16.4) el verificador no puede funcionar y la
+página lo dice en el resumen.
 
 ## Alcance
 

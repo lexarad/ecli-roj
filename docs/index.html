@@ -12,19 +12,19 @@
   :root{
     --papel:#FAF7F0; --tinta:#14181F; --suave:#5A6472; --navy:#1E3A5F;
     --linea:#E4DED2; --code-bg:#1B2029; --code-fg:#E8E6E1;
-    --campo:#FFFFFF; --ok:#185C37; --alerta:#9B2226;
+    --campo:#FFFFFF; --ok:#185C37; --alerta:#9B2226; --aviso:#7A4B00;
   }
   @media (prefers-color-scheme: dark){
     :root:not([data-theme="light"]){
       --papel:#10141A; --tinta:#ECEAE4; --suave:#9AA4B2; --navy:#8FB2DE;
       --linea:#242B35; --code-bg:#0A0D12; --code-fg:#E8E6E1;
-      --campo:#151B23; --ok:#7AD0A0; --alerta:#F28B8E;
+      --campo:#151B23; --ok:#7AD0A0; --alerta:#F28B8E; --aviso:#E9B86A;
     }
   }
   :root[data-theme="dark"]{
     --papel:#10141A; --tinta:#ECEAE4; --suave:#9AA4B2; --navy:#8FB2DE;
     --linea:#242B35; --code-bg:#0A0D12; --code-fg:#E8E6E1;
-    --campo:#151B23; --ok:#7AD0A0; --alerta:#F28B8E;
+    --campo:#151B23; --ok:#7AD0A0; --alerta:#F28B8E; --aviso:#E9B86A;
   }
   *{box-sizing:border-box}
   body{
@@ -83,16 +83,20 @@
                     background:color-mix(in srgb, var(--ok) 8%, transparent)}
   .verif-summary.alerta{color:var(--alerta); border-color:color-mix(in srgb, var(--alerta) 38%, var(--linea));
                         background:color-mix(in srgb, var(--alerta) 8%, transparent)}
+  .verif-summary.aviso{color:var(--aviso); border-color:color-mix(in srgb, var(--aviso) 38%, var(--linea));
+                       background:color-mix(in srgb, var(--aviso) 8%, transparent)}
   .verif-summary.neutro{color:var(--suave)}
   .verif-list{list-style:none; padding:0; margin:0; display:grid; gap:10px}
   .verif-item{border:1px solid var(--linea); border-left:3px solid var(--linea); border-radius:8px;
               padding:11px 14px; background:var(--campo)}
   .verif-item.ok{border-left-color:var(--ok)}
   .verif-item.alerta{border-left-color:var(--alerta)}
+  .verif-item.aviso{border-left-color:var(--aviso)}
   .verif-item-head{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px}
   .badge{display:inline-block; font-size:.76rem; font-weight:700; letter-spacing:.02em; padding:2px 8px; border-radius:999px}
   .badge.ok{color:var(--ok); background:color-mix(in srgb, var(--ok) 13%, transparent)}
   .badge.alerta{color:var(--alerta); background:color-mix(in srgb, var(--alerta) 13%, transparent)}
+  .badge.aviso{color:var(--aviso); background:color-mix(in srgb, var(--aviso) 13%, transparent)}
   .verif-meta{font-size:.8rem; color:var(--suave)}
   .verif-quote{display:block; word-break:break-word; white-space:pre-wrap; padding:4px 7px}
   .verif-id-code{font-weight:600; word-break:break-all}
@@ -188,16 +192,22 @@ citasSinRespaldo(texto, ['ROJ: STS 1234/2021'])
 
 <section>
   <h2>Qué reconoce</h2>
-  <p>ECLI y ROJ; abreviaturas con lugar o «núm.» por medio (<code>SAP Barcelona núm. 55/2018</code>);
-  nombres desarrollados y coloquiales de tribunal; fechas largas en castellano; asuntos del TJUE
-  y repertorios Aranzadi.</p>
+  <p>ECLI y ROJ (también <code>Roj STS 1234/2021</code> sin dos puntos); abreviaturas con lugar o
+  «núm.» por medio (<code>SAP Barcelona núm. 55/2018</code>), en plural (<code>SSTS</code>, <code>AATS</code>) y en
+  listas (<code>STS 1/2020 y 99/2020</code>); «n.º», «Sala 1.ª», el punto de millar y un salto de línea
+  suelto; nombres desarrollados y coloquiales de tribunal; fechas largas en castellano; asuntos
+  del TJUE y repertorios Aranzadi.</p>
+  <p>Una cita en prosa con un identificador declarado justo detrás («STS 123/2020, de 12 de mayo
+  (ECLI:…)») sale aparte, en ámbar: «Junto a un identificador declarado: comprueba que es la
+  misma». No cuenta como respaldada. En el campo de identificadores, <code>STS 1234/2021</code> se
+  lee como ROJ; en el texto sigue siendo un número de sentencia.</p>
   <p>La rama de nombres coloquiales existe por un fallo real: un detector que solo reconocía las
   abreviaturas dejó pasar diez citas inventadas seguidas, todas escritas en la forma que usa un
   modelo cuando se dirige a un lector no jurista.</p>
   <p class="muted">Deliberadamente no marca «mi sentencia de divorcio de 2019»: es el caso del
   propio usuario, no una cita de doctrina. Lo que reconoce como cita lo marca mientras no tenga
-  su identificador declarado, pero hay formas que no reconoce (plurales como «SSTS», listas de
-  números): que no marque nada no prueba que no haya citas.</p>
+  su identificador declarado, pero hay formas que no reconoce: que no marque nada no prueba que
+  no haya citas.</p>
 </section>
 
 <section>
@@ -216,6 +226,7 @@ citasSinRespaldo(texto, ['ROJ: STS 1234/2021'])
 </footer>
 
 </div>
+<script src="./soporte.js"></script>
 <script type="module" src="./verificador.js"></script>
 </body>
 </html>

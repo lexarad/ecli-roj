@@ -395,3 +395,156 @@ test('un número de resolución largo sigue detectándose', () => {
 test('un texto sin citas no produce hallazgos', () => {
   assert.deepEqual(citasSinRespaldo('El artículo 1124 del Código Civil regula la resolución.'), [])
 })
+
+// ── PR de detección (verificación del 15/12 y revisión adversarial de #6) ────
+
+test('N2: un ECLI con otra parte pegada tras «:» no es el ECLI declarado', () => {
+  const r = citasSinRespaldo('Véase ECLI:ES:TS:2021:1234:5.', ['ECLI:ES:TS:2021:1234'])
+  assert.deepEqual(r.map((c) => c.cita), ['ECLI:ES:TS:2021:1234:5'])
+  assert.deepEqual(identificadoresEnTexto('ECLI:ES:TS:2021:1234:5'), [])
+  // Los dos puntos que cierran la frase no cuentan como parte pegada.
+  assert.deepEqual(citasSinRespaldo('Lo dice ECLI:ES:TS:2021:1234: el plazo es breve.', ['ECLI:ES:TS:2021:1234']), [])
+})
+
+test('N3: «ROJ» sin dos puntos y la forma del CENDOJ «Roj: … - ECLI:…»', () => {
+  assert.deepEqual(citasSinRespaldo('Véase la sentencia (Roj STS 1234/2021).', ['ROJ: STS 1234/2021']), [])
+  assert.deepEqual(citasSinRespaldo('Véase la sentencia (ROJ STS 1234/2021).', ['ECLI:ES:TS:2021:1234']), [])
+  assert.ok(esRoj('ROJ STS 1234/2021'))
+  assert.ok(esRoj('Roj STS 1234/2021'))
+  assert.ok(!esRoj('ROJSTS 1234/2021'))
+  assert.equal(normalizarIdentificador('Roj STS 1234/2021'), 'STS1234/2021')
+  assert.equal(claveResolucion('Roj STS 1234/2021'), 'ECLI:ES:TS:2021:1234')
+  const cendoj = 'Véase Roj: STS 1/2020 - ECLI:ES:TS:2020:1.'
+  assert.deepEqual(citasSinRespaldo(cendoj, ['ECLI:ES:TS:2020:1']), [])
+  assert.deepEqual(citasSinRespaldo(cendoj, ['ROJ: STS 1/2020']), [])
+  // Sin respaldo declarado, las dos partes se marcan.
+  assert.equal(citasSinRespaldo(cendoj, []).length, 2)
+})
+
+/** Citas que se detectan en «La STS 1234/2021 es clara.» + frase, sin contar la primera. */
+function citasTrasLaPrimera(frase) {
+  return detectarCitas(`La STS 1234/2021 es clara. ${frase}`).slice(1).map((c) => c.cita)
+}
+
+test('A3: plurales SSTS, SSTC, SSAP y AATS', () => {
+  assert.deepEqual(citasTrasLaPrimera('En igual sentido, las SSTS 99/2020 y 100/2020.'), [
+    'SSTS 99/2020',
+    '100/2020',
+  ])
+  assert.deepEqual(citasTrasLaPrimera('Las SSTC 1/2020, AATS 3/2019 y SSAP 4/2018.'), [
+    'SSTC 1/2020',
+    'AATS 3/2019',
+    'SSAP 4/2018',
+  ])
+})
+
+test('A3: el segundo elemento de una lista es otra cita', () => {
+  assert.deepEqual(citasTrasLaPrimera('Así lo declaran las STS 1234/2021 y 99/2020.'), [
+    'STS 1234/2021',
+    '99/2020',
+  ])
+  assert.deepEqual(citasTrasLaPrimera('Las STS 1/2020, 2/2020; 3/2020 e 4/2020.'), [
+    'STS 1/2020',
+    '2/2020',
+    '3/2020',
+    '4/2020',
+  ])
+  // Un identificador declarado no respalda al siguiente de la lista.
+  const r = citasSinRespaldo('Véase ROJ: STS 1234/2021 y 99/2020.', ['ROJ: STS 1234/2021'])
+  assert.deepEqual(r.map((c) => c.cita), ['99/2020'])
+})
+
+test('A3: «sentencias» en plural', () => {
+  assert.deepEqual(citasTrasLaPrimera('Y las sentencias 12/2020 y 45/2021.'), ['sentencias 12/2020', '45/2021'])
+})
+
+test('A3: «n.º», «4.ª» y «Sala 1.ª» no cortan la cita', () => {
+  assert.deepEqual(
+    citasTrasLaPrimera('El Tribunal Constitucional, en su sentencia n.º 190/2020, declaró lo contrario.'),
+    ['Tribunal Constitucional, en su sentencia n.º 190/2020'],
+  )
+  assert.deepEqual(
+    citasTrasLaPrimera('La sentencia de la Audiencia Provincial de Madrid, Sección 4.ª, de 12 de mayo de 2020.'),
+    ['Audiencia Provincial de Madrid, Sección 4.ª, de 12 de mayo de 2020'],
+  )
+  assert.deepEqual(citasTrasLaPrimera('El Tribunal Supremo, Sala 1.ª, de 3 de abril de 2019, lo dijo.'), [
+    'Tribunal Supremo, Sala 1.ª, de 3 de abril de 2019',
+  ])
+  assert.deepEqual(citasTrasLaPrimera('Lo dijo la sentencia N.º 55/2020.'), ['sentencia N.º 55/2020'])
+})
+
+test('A3: punto de millar en el número', () => {
+  assert.deepEqual(citasTrasLaPrimera('El Tribunal Supremo, en su sentencia 1.234/2021, dijo.'), [
+    'Tribunal Supremo, en su sentencia 1.234/2021',
+  ])
+})
+
+test('A3: un salto de línea suelto cuenta como espacio; dos cortan', () => {
+  assert.deepEqual(citasTrasLaPrimera('la sentencia\n190/2020'), ['sentencia\n190/2020'])
+  assert.deepEqual(citasTrasLaPrimera('la STS\n99/2020'), ['STS\n99/2020'])
+  assert.deepEqual(citasTrasLaPrimera('la STS\r\n99/2020'), ['STS\r\n99/2020'])
+  assert.deepEqual(citasTrasLaPrimera('la sentencia\n\n190/2020'), [])
+})
+
+test('tercer estado: una cita en prosa junto a un identificador declarado', () => {
+  const declarados = ['ECLI:ES:TS:2020:1234']
+  const r = citasSinRespaldo('La STS 123/2020, de 12 de mayo (ECLI:ES:TS:2020:1234), fija el plazo.', declarados)
+  // Sigue en la lista: nunca pasa a respaldada.
+  assert.deepEqual(r, [{ cita: 'STS 123/2020', indice: 3, juntoA: 'ECLI:ES:TS:2020:1234' }])
+  const delante = citasSinRespaldo('La STS de 12 de mayo de 2020 (ECLI:ES:TS:2020:1234) lo dice.', declarados)
+  assert.equal(delante[0].juntoA, 'ECLI:ES:TS:2020:1234')
+  // Sin el identificador declarado, no hay tercer estado: sin respaldo a secas.
+  const sinDeclarar = citasSinRespaldo('La STS 123/2020 (ECLI:ES:TS:2020:1234) lo dice.', [])
+  assert.ok(sinDeclarar.every((c) => !('juntoA' in c)))
+  assert.equal(sinDeclarar.length, 2)
+  // Con prosa por medio no está «junto».
+  const lejos = citasSinRespaldo('La STS 123/2020 dice otra cosa que la de (ECLI:ES:TS:2020:1234).', declarados)
+  assert.ok(lejos.every((c) => !('juntoA' in c)))
+  // Una lista: solo el último elemento va junto al identificador.
+  const lista = citasSinRespaldo('Las STS 1/2020 y 2/2020 (ECLI:ES:TS:2020:1234).', declarados)
+  assert.deepEqual(lista.map((c) => [c.cita, c.juntoA ?? null]), [
+    ['STS 1/2020', null],
+    ['2/2020', 'ECLI:ES:TS:2020:1234'],
+  ])
+  // Las citas sin tercer estado conservan exactamente la forma de la 1.0.
+  assert.deepEqual(citasSinRespaldo('La STS 99/2020 lo dice.'), [{ cita: 'STS 99/2020', indice: 3 }])
+})
+
+test('la detección del texto sigue siendo lineal a 100.000 y 500.000 caracteres', () => {
+  const trozos = [
+    'La STS 1234/2021 y 99/2020, ',
+    'el Tribunal Supremo, Sala 1.ª, en su sentencia n.º 1.234/2021\n',
+    'SSTS 1/2020, 2/2020; ',
+    '(Roj STS 5/2020 - ECLI:ES:TS:2020:5) ',
+    'sentencia\n',
+    'n.º n.º n.º 4.ª ',
+    '\n \n',
+    '1.234.567.890/',
+    'ECLI:ES:TS:2021:1234:5:6:7 ',
+  ]
+  const medir = (n) => {
+    let t = ''
+    let k = 0
+    while (t.length < n) t += trozos[k++ % trozos.length]
+    t = t.slice(0, n)
+    const t0 = performance.now()
+    citasSinRespaldo(t, ['ECLI:ES:TS:2020:5'])
+    return performance.now() - t0
+  }
+  // Adversarios: espacios sin fin tras una abreviatura y tras un salto suelto.
+  const adversos = [
+    `STS\n${' '.repeat(100000)}`,
+    `sentencia ${'n.º '.repeat(25000)}`,
+    `${'STS 1/2020 y '.repeat(8000)}`,
+    `sentencia${'\n '.repeat(50000)}`,
+  ]
+  for (const a of adversos) {
+    const t0 = performance.now()
+    citasSinRespaldo(a, [])
+    assert.ok(performance.now() - t0 < 1500, `adverso de ${a.length} caracteres tarda demasiado`)
+  }
+  const corto = medir(100000)
+  const largo = medir(500000)
+  assert.ok(corto < 1500, `100.000 caracteres: ${corto} ms`)
+  assert.ok(largo < 7500, `500.000 caracteres: ${largo} ms`)
+})

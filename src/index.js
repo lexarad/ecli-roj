@@ -60,7 +60,11 @@ const FUENTE_TIPO_SEDE_ROJ =
   `|[SA]TSJ(?:\\s+(?:${SEDES_TSJ}))?` +
   `|[SA](?:${ORGANOS_PROVINCIALES})(?:\\s+(?:${SEDES_PROVINCIA}))?`
 
-const FUENTE_ROJ = `(?:ROJ:\\s*)?(?:${FUENTE_TIPO_SEDE_ROJ})\\s+\\d+\\/\\d{4}`
+/** Prefijo «ROJ:», también sin los dos puntos («Roj STS 1234/2021», como en el CENDOJ). */
+const FUENTE_PREFIJO_ROJ = 'ROJ(?::\\s*|\\s+)'
+const RE_PREFIJO_ROJ = new RegExp(`^${FUENTE_PREFIJO_ROJ}`, 'i')
+
+const FUENTE_ROJ = `(?:${FUENTE_PREFIJO_ROJ})?(?:${FUENTE_TIPO_SEDE_ROJ})\\s+\\d+\\/\\d{4}`
 
 /**
  * ROJ — Repertorio Oficial de Jurisprudencia del CENDOJ.
@@ -95,14 +99,15 @@ export function esIdentificadorValido(id) {
 
 /**
  * Normaliza un identificador para poder compararlo: mayúsculas, sin el prefijo
- * `ROJ:` y sin espacios. `«ROJ: STS 1234/2021»` y `«sts 1234/2021»` colapsan al
- * mismo valor.
+ * `ROJ:` (con o sin los dos puntos) y sin espacios. `«ROJ: STS 1234/2021»` y
+ * `«sts 1234/2021»` colapsan al mismo valor, pero para el respaldo no equivalen:
+ * eso lo decide `claveResolucion`, que no admite `STS 1234/2021` sin `ROJ:`.
  */
 export function normalizarIdentificador(id) {
   return String(id ?? '')
     .trim()
     .toUpperCase()
-    .replace(/^ROJ:/, '')
+    .replace(RE_PREFIJO_ROJ, '')
     .replace(/\s+/g, '')
 }
 
@@ -133,8 +138,8 @@ export function parseEcli(id) {
 export function parseRoj(id) {
   const s = String(id ?? '').trim()
   if (!RE_ROJ.test(s)) return null
-  const conPrefijo = /^ROJ:/i.test(s)
-  const m = s.replace(/^ROJ:\s*/i, '').match(/^([A-Z]+)(?:\s+([A-Z]+))?\s+(\d+)\/(\d{4})$/i)
+  const conPrefijo = RE_PREFIJO_ROJ.test(s)
+  const m = s.replace(RE_PREFIJO_ROJ, '').match(/^([A-Z]+)(?:\s+([A-Z]+))?\s+(\d+)\/(\d{4})$/i)
   if (!m) return null
   const anio = Number(m[4])
   if (anio < ANIO_MINIMO_ROJ || anio > new Date().getFullYear() + 1) return null
@@ -176,8 +181,9 @@ export function claveResolucion(id) {
 }
 
 // Límite final de un identificador: ni alfanumérico, ni «/» ni «-» pegados
-// («1234-B» no es el ECLI «1234»); un punto solo si cierra la frase.
-const FIN_IDENTIFICADOR = '(?![A-Z0-9/-]|\\.[A-Z0-9])'
+// («1234-B» no es el ECLI «1234»); un punto o dos puntos solo si no siguen
+// con otra parte («…:1234:5» no es el ECLI «…:1234»).
+const FIN_IDENTIFICADOR = '(?![A-Z0-9/-]|[.:][A-Z0-9])'
 
 const RE_IDENTIFICADOR_EN_TEXTO = new RegExp(
   `(?<![A-Z0-9])(?:ECLI:[A-Z]{2}:[A-Z0-9]+:\\d{4}:[A-Z0-9]+|${FUENTE_ROJ})${FIN_IDENTIFICADOR}`,
@@ -213,7 +219,19 @@ function identificadoresConPosicion(texto) {
 /** Abreviaturas de resolución que preceden a una cita concreta. */
 const TRIBUNALES_ABREV =
   'STS|STSJ|SAP|SJPI|STC|SAN|ATS|AAP|AAN|STSJUE|STJUE|STEDH|ATSJ|SJM|SJS|' +
-  'ATC|SJPII|SJI|SJSO|SJCA|SJP|SJVM|SJVP|SJME|SJF|AJPI|AJI|AJSO|AJCA|AJM|AJP'
+  'ATC|SJPII|SJI|SJSO|SJCA|SJP|SJVM|SJVP|SJME|SJF|AJPI|AJI|AJSO|AJCA|AJM|AJP|' +
+  // Plurales: «las SSTS 99/2020 y 100/2020».
+  'SSTS|SSTSJ|SSAP|SSTC|SSAN|AATS|AATC|AAAP|AAAN|AATSJ'
+
+/** Salto de línea suelto (el de un PDF pegado); dos seguidos cortan la cita. */
+const SALTO_SIMPLE = '\\n(?![ \\t\\r]*\\n)'
+
+/**
+ * Un carácter de prosa dentro de una cita. El punto corta la cita salvo en
+ * «núm.», «n.º», «N.ª», «4.ª» o «Sala 1.ª»; un salto de línea suelto vale
+ * como espacio.
+ */
+const CARACTER_CITA = `(?:n[úu]m\\.|\\.(?=[ºª°])|[^\\n.;]|${SALTO_SIMPLE})`
 
 // Resto del token pegado al número: la cita se queda con todo («STS 1234/20212»
 // entero), para que nunca se respalde por un prefijo que sí sería válido.
@@ -238,7 +256,10 @@ const TRIBUNAL_NOMBRE =
   'alto\\s+tribunal|\\bTC\\b|\\bTS\\b|\\bTJUE\\b|\\bTEDH\\b|\\bTSJ\\b|\\bTJCE\\b'
 
 /** Sustantivo que anuncia una resolución concreta. */
-const RESOL_NOUN = 'sentencia|auto|resoluci[óo]n|fallo|asunto'
+const RESOL_NOUN = 'sentencias?|autos?|resoluci(?:[óo]n|ones)|fallos?|asuntos?'
+
+/** Número de resolución: hasta 7 cifras, o con punto de millar («1.234»). */
+const NUMERO = '(?:\\d{1,3}(?:\\.\\d{3}){1,2}|\\d{1,7})'
 
 /**
  * Identificador específico: número/año, fecha corta, o fecha larga en castellano.
@@ -246,7 +267,7 @@ const RESOL_NOUN = 'sentencia|auto|resoluci[óo]n|fallo|asunto'
  * tira larga de dígitos no hace que la búsqueda se vuelva cuadrática.
  */
 const ID_ESPECIFICO =
-  `\\d{1,7}\\s*[/-]\\s*\\d{2,4}|\\d{1,2}\\s*[/.-]\\s*\\d{1,2}\\s*[/.-]\\s*\\d{2,4}|` +
+  `${NUMERO}\\s*[/-]\\s*\\d{2,4}|\\d{1,2}\\s*[/.-]\\s*\\d{1,2}\\s*[/.-]\\s*\\d{2,4}|` +
   `\\d{1,2}\\s+de\\s+(?:${MESES})\\s+de\\s+\\d{4}|(?:${MESES})\\s+de\\s+\\d{4}`
 
 const RE_ID_ESPECIFICO = new RegExp(ID_ESPECIFICO, 'i')
@@ -257,25 +278,25 @@ const RE_ID_ESPECIFICO = new RegExp(ID_ESPECIFICO, 'i')
  * «el Tribunal Supremo (ECLI:…) y la sentencia 99/2020» sería una sola cita y
  * la sentencia 99/2020 quedaría respaldada por el ECLI de otra resolución.
  */
-const CORTE_IDENTIFICADOR = `(?<![A-Z0-9])(?:ECLI:|ROJ:|(?:${FUENTE_TIPO_SEDE_ROJ})\\s+\\d)`
-const ventana = (max) => `(?:(?!${CORTE_IDENTIFICADOR})[^\\n.;]){0,${max}}?`
+const CORTE_IDENTIFICADOR = `(?<![A-Z0-9])(?:ECLI:|ROJ[:\\s]|(?:${FUENTE_TIPO_SEDE_ROJ})\\s+\\d)`
+const ventana = (max) => `(?:(?!${CORTE_IDENTIFICADOR})${CARACTER_CITA}){0,${max}}?`
 
 const FUENTE_CITA = [
   // El ECLI se toma entero, también si está mal escrito («…:1234-B»).
   'ECLI:[A-Z]{2}:[A-Z0-9]+(?:[:./-][A-Z0-9]+)*',
-  `ROJ:\\s*[A-Z]{2,5}(?:\\s+[A-Z]{1,4})?\\s+\\d+\\/\\d{4}${COLA_TOKEN}`,
+  `${FUENTE_PREFIJO_ROJ}[A-Z]{2,5}(?:\\s+[A-Z]{1,4})?\\s+\\d+\\/\\d{4}${COLA_TOKEN}`,
   // Abreviatura + (hasta 25 caracteres de lugar o «núm.») + número/año.
-  `\\b(?:${TRIBUNALES_ABREV})\\b[^\\n]{0,25}?\\d+\\/\\d{2,4}${COLA_TOKEN}`,
+  `\\b(?:${TRIBUNALES_ABREV})\\b(?:[^\\n]|${SALTO_SIMPLE}){0,25}?\\d+\\/\\d{2,4}${COLA_TOKEN}`,
   // Nombre desarrollado + identificador. Admite solo el año: un tribunal
   // nombrado junto a un año ya es una atribución concreta.
   `(?:${TRIBUNAL_NOMBRE})${ventana(90)}(?:${ID_ESPECIFICO}|de\\s+\\d{4})`,
   // «sentencia … núm. N/AAAA» (el punto de «núm.» no cabe en la ventana genérica).
-  `(?:sentencia|auto)\\b${ventana(45)}(?:n[úu]m\\.?|n[ºo]\\.?)\\s*\\d+\\/\\d{2,4}`,
+  `(?:sentencias?|autos?)\\b${ventana(45)}(?:n[úu]m\\.?|n\\.?[ºo]\\.?)\\s*${NUMERO}\\/\\d{2,4}`,
   // Sustantivo de resolución + identificador específico, sin tribunal.
   // Aquí el año suelto NO basta: «la sentencia de divorcio de 2019» es el caso
   // del propio usuario, no una cita de doctrina.
   `(?:${RESOL_NOUN})\\b${ventana(30)}(?:${ID_ESPECIFICO})`,
-  `(?:sentencia|auto|tribunal\\s+supremo|audiencia\\s+provincial|${TRIBUNALES_ABREV})\\b${ventana(45)}\\b\\d{1,2}\\s+de\\s+(?:${MESES})\\s+de\\s+\\d{4}`,
+  `(?:sentencias?|autos?|tribunal\\s+supremo|audiencia\\s+provincial|${TRIBUNALES_ABREV})\\b${ventana(45)}\\b\\d{1,2}\\s+de\\s+(?:${MESES})\\s+de\\s+\\d{4}`,
   // Asunto del TJUE, con o sin la «C-».
   'asunto\\s+(?:C[-‑]\\s*)?\\d+\\/\\d+',
   // Repertorios Aranzadi.
@@ -300,12 +321,36 @@ export function detectarCitas(texto) {
   return citasConPosicion(String(texto ?? '')).map(({ cita, indice }) => ({ cita, indice }))
 }
 
+/**
+ * Siguiente elemento de una lista de citas: «…, 99/2020», «… y 99/2020»,
+ * «…; núm. 99/2020». Solo se busca justo detrás de una cita.
+ */
+const RE_SIGUIENTE_EN_LISTA = new RegExp(
+  `[ \\t)\\]]*(?:[,;]\\s*|\\s+[ye]\\s+)(?:(?:la|las|el|los)\\s+)?` +
+    `(?:n[úu]m\\.\\s*|n\\.?[ºo]\\.?\\s*)?${NUMERO}\\s*\\/\\s*\\d{2,4}(?![0-9])`,
+  'iy',
+)
+const RE_NUMERO_EN_LISTA = new RegExp(`${NUMERO}\\s*\\/`, 'i')
+
 /** Citas del texto con el tramo `[indice, fin)` que ocupan en él. */
 function citasConPosicion(texto) {
   const re = new RegExp(FUENTE_CITA, 'gi')
   const fuera = []
+  let hasta = 0
   for (const m of texto.matchAll(re)) {
+    if (m.index < hasta) continue
     fuera.push({ cita: m[0].trim(), indice: m.index, fin: m.index + m[0].length })
+    hasta = m.index + m[0].length
+    // «las STS 1234/2021 y 99/2020»: cada número/año que sigue en la lista es
+    // otra resolución y se marca aparte.
+    RE_SIGUIENTE_EN_LISTA.lastIndex = hasta
+    let s
+    while ((s = RE_SIGUIENTE_EN_LISTA.exec(texto)) !== null) {
+      const inicio = s.index + s[0].search(RE_NUMERO_EN_LISTA)
+      hasta = s.index + s[0].length
+      fuera.push({ cita: texto.slice(inicio, hasta).trim(), indice: inicio, fin: hasta })
+      RE_SIGUIENTE_EN_LISTA.lastIndex = hasta
+    }
   }
   return fuera
 }
@@ -329,23 +374,59 @@ function citasConPosicion(texto) {
  * número/año, una fecha, «ECLI:» o «ROJ:»: ese resto puede ser otra
  * resolución. Los declarados con forma inválida se ignoran.
  *
+ * Una cita en prosa que lleva justo detrás, tras coma o entre paréntesis, un
+ * identificador declarado sigue en la lista, con `juntoA` (ese identificador):
+ * no está respaldada, pero probablemente es la misma resolución y basta con
+ * comprobar que lo es. Las demás no llevan `juntoA`.
+ *
  * @param {string} texto Texto redactado (el cuerpo real, no lo que el modelo diga de sí mismo).
  * @param {string[]} identificadoresDeclarados ECLIs o ROJs que sí se han comprobado.
- * @returns {Array<{ cita: string, indice: number }>} citas sin respaldo
+ * @returns {Array<{ cita: string, indice: number, juntoA?: string }>} citas sin respaldo
  */
 export function citasSinRespaldo(texto, identificadoresDeclarados = []) {
   return analizarCitas(texto, identificadoresDeclarados)
     .filter((c) => !c.respaldada)
-    .map(({ cita, indice }) => ({ cita, indice }))
+    .map(({ cita, indice, juntoA }) => (juntoA ? { cita, indice, juntoA } : { cita, indice }))
 }
+
+/**
+ * Hueco entre una cita en prosa y el identificador que la sigue para contar
+ * como «junto a»: espacios, una coma, «de 12 de mayo [de 2020]» y un paréntesis
+ * o corchete de apertura. Se mira sobre un tramo corto, nunca sobre el texto.
+ */
+const RE_HUECO_JUNTO = new RegExp(
+  `^[\\s,]*(?:de\\s+\\d{1,2}\\s+de\\s+(?:${MESES})(?:\\s+de\\s+\\d{4})?[\\s,]*)?[(\\[]?\\s*$`,
+  'i',
+)
+const MAX_HUECO_JUNTO = 60
 
 /**
  * Cada cita del texto con los identificadores que contiene y si queda
  * respaldada por los declarados. Base de `citasSinRespaldo`.
  *
- * @returns {Array<{ cita: string, indice: number, ids: string[], respaldada: boolean }>}
+ * Una cita sin identificador propio que lleva justo detrás, pegado, tras coma
+ * o entre paréntesis, una cita respaldada («STS 123/2020, de 12 de mayo
+ * (ECLI:…)») sigue sin respaldo, pero lleva `juntoA` con ese identificador:
+ * es probable que sea la misma resolución y hay que comprobarlo. Nunca cuenta
+ * como respaldada: el número de sentencia y el del ECLI no tienen por qué
+ * coincidir, y el texto puede pegar el ECLI de otra.
+ *
+ * @returns {Array<{ cita: string, indice: number, ids: string[], respaldada: boolean, juntoA?: string }>}
  */
 function analizarCitas(texto, identificadoresDeclarados = []) {
+  const s = String(texto ?? '')
+  const citas = analizarCitasSueltas(s, identificadoresDeclarados)
+  for (let k = 0; k + 1 < citas.length; k++) {
+    const c = citas[k]
+    const siguiente = citas[k + 1]
+    if (c.respaldada || c.ids.length > 0 || !siguiente.respaldada) continue
+    const hueco = s.slice(c.fin, siguiente.indice)
+    if (hueco.length <= MAX_HUECO_JUNTO && RE_HUECO_JUNTO.test(hueco)) c.juntoA = siguiente.ids[0]
+  }
+  return citas.map(({ fin, ...c }) => c)
+}
+
+function analizarCitasSueltas(texto, identificadoresDeclarados) {
   const s = String(texto ?? '')
   const declarados = new Set(
     identificadoresDeclarados.map(claveResolucion).filter((clave) => clave !== null),
@@ -370,7 +451,7 @@ function analizarCitas(texto, identificadoresDeclarados = []) {
       propios.length > 0 &&
       propios.every((i) => declarados.has(claveResolucion(i.id))) &&
       !RE_ID_ESPECIFICO.test(resto) &&
-      !/ECLI:|ROJ:/i.test(resto)
-    return { cita: c.cita, indice: c.indice, ids: propios.map((i) => i.id), respaldada }
+      !/ECLI:|ROJ[:\s]/i.test(resto)
+    return { cita: c.cita, indice: c.indice, fin: c.fin, ids: propios.map((i) => i.id), respaldada }
   })
 }
