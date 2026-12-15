@@ -31,13 +31,13 @@ respaldarse con un identificador comprobable, no debería salir.
 import { citasSinRespaldo, esEcli, parseEcli } from 'ecli-roj'
 
 const texto = `
-  Como recuerda la STS 1234/2021, el plazo es de tres meses. Sin embargo,
-  el Tribunal Constitucional, en su sentencia 190/2020, declaró lo contrario.
+  Como recuerda el Tribunal Supremo (ROJ: STS 1234/2021), el plazo es de tres meses.
+  Sin embargo, el Tribunal Constitucional, en su sentencia 190/2020, declaró lo contrario.
 `
 
 // Identificadores que SÍ se han comprobado contra una fuente oficial:
 citasSinRespaldo(texto, ['ROJ: STS 1234/2021'])
-// → [{ cita: 'Tribunal Constitucional, en su sentencia 190/2020', indice: 80 }]
+// → [{ cita: 'Tribunal Constitucional, en su sentencia 190/2020', indice: 104 }]
 //   La segunda cita no está respaldada: o se comprueba, o no se publica.
 
 esEcli('ECLI:ES:TS:2021:1234') // true
@@ -52,8 +52,8 @@ parseEcli('ECLI:ES:TS:2021:1234')
 | `esEcli(id)` · `esRoj(id)` · `esIdentificadorValido(id)` | ¿Tiene forma válida? |
 | `parseEcli(id)` → `{ pais, tribunal, anio, numero }` | Descompone un ECLI, o `null`. |
 | `parseRoj(id)` → `{ tribunal, numero, anio, sede }` | Descompone un ROJ, o `null`. `sede` es `null` si no la lleva. |
-| `ecliDesdeRoj(id)` | ECLI que corresponde a un ROJ (`STSJ CAT 1234/2020` → `ECLI:ES:TSJCAT:2020:1234`), o `null`; también `null` si el ROJ es de un TSJ, una Audiencia Provincial o un juzgado y no lleva sede. |
-| `claveResolucion(id)` | Clave común de un ECLI y su ROJ, para saber si son la misma resolución. |
+| `ecliDesdeRoj(id)` | ECLI que corresponde a un ROJ (`STSJ CAT 1234/2020` → `ECLI:ES:TSJCAT:2020:1234`), o `null`; también `null` si el ROJ es de un TSJ o una Audiencia Provincial sin sede, o de un juzgado. |
+| `claveResolucion(id)` | Clave común de un ECLI y su ROJ, para saber si son la misma resolución. Un ROJ de juzgado se compara solo como ROJ. |
 | `identificadoresEnTexto(texto)` | Los ECLI y ROJ completos que aparecen en un texto. |
 | `normalizarIdentificador(id)` | Colapsa `ROJ: STS 1234/2021` y `sts 1234/2021`. |
 | `citaJurisprudencia(texto)` | ¿El texto cita alguna resolución concreta? |
@@ -65,23 +65,27 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
 ## Qué reconoce
 
 - **ECLI**: `ECLI:ES:TS:2021:1234`, `ECLI:EU:C:2019:801`.
-- **ROJ** del CENDOJ: `ROJ: STS 1234/2021`, la forma corta `STS 1234/2021` y la sede
-  entre el tipo y el número (`SAP M 1234/2020`, `STSJ CAT 1234/2020`, `SJM A 1014/2017`).
+- **ROJ** del CENDOJ: `ROJ: STS 1234/2021` y la sede entre el tipo y el número
+  (`SAP M 1234/2020`, `STSJ CAT 1234/2020`, `STSJ M 9537/2023`, `SJM A 1014/2017`).
   Solo con los tipos de resolución de órganos españoles (sentencia `S` o auto `A` de
   TS, AN, TC, TSJ, AP y juzgados) y años de 1979 al año siguiente al actual. `RJ 2019/1234`
-  o `Ley 39/2015` no son ROJ.
+  o `Ley 39/2015` no son ROJ. Del TS, la AN, un TSJ o una AP, sin `ROJ:` ni sede,
+  `STS 1234/2021` es el número de sentencia de una cita en prosa, no un ROJ: no la
+  respalda. `STC 190/2020` sí vale, porque su número oficial coincide con el ECLI.
 - **Respaldo**: una cita queda respaldada si su identificador es **el mismo** que uno
-  declarado (tras normalizar), también entre un ROJ y su ECLI. `…:1234` no respalda
-  a `…:12345`, ni `STS 1234/2021` a `STS 1234/20212`. Respaldo significa solo eso:
-  que el identificador coincide con uno que declaras comprobado; no que la
-  resolución exista ni que diga lo que el texto le atribuye.
-- **Una cita no se esconde tras otra**: la búsqueda de una cita en prosa no salta
-  por encima de un ECLI o un ROJ. En «el Tribunal Supremo (ECLI:…) y la sentencia
-  99/2020» hay dos citas, y la segunda sigue sin respaldo aunque el ECLI esté
-  declarado. Si una cita, quitados sus identificadores, aún nombra un número/año o
-  una fecha, tampoco queda respaldada. Una fecha escrita **delante** del
-  identificador («STS de 12 de mayo de 2020 (ECLI:…)») cuenta como cita propia y se
-  marca: nada en el texto la ata a ese ECLI.
+  declarado (tras normalizar), también entre un ROJ y su ECLI (salvo en juzgados, que
+  se comparan solo por ROJ). `…:1234` no respalda a `…:12345`, ni `ROJ: STS 1234/2021`
+  a `ROJ: STS 1234/20212`. Respaldo significa solo eso: que el identificador coincide
+  con uno que declaras comprobado; no que la resolución exista ni que diga lo que el
+  texto le atribuye.
+- **Un identificador no respalda lo que nombra otra cita**: la búsqueda de una cita en
+  prosa no salta por encima de un ECLI o un ROJ. En «el Tribunal Supremo (ECLI:…) y
+  la sentencia 99/2020» hay dos citas, y la segunda sigue sin respaldo aunque el ECLI
+  esté declarado. Si una cita, quitados sus identificadores, aún nombra un número/año,
+  una fecha, `ECLI:` o `ROJ:`, tampoco queda respaldada. Una fecha escrita **delante**
+  del identificador («STS de 12 de mayo de 2020 (ECLI:…)») cuenta como cita propia y
+  se marca: nada en el texto la ata a ese ECLI. Lo que no detecta como cita no se
+  marca nunca (véase más abajo).
 - **Abreviaturas** con lugar o «núm.» por medio: `SAP Barcelona núm. 55/2018`.
 - **Nombres desarrollados y coloquiales**: «el Tribunal Supremo…», «el Constitucional…»,
   «el TC…», «el alto tribunal…».
@@ -98,8 +102,13 @@ en la forma coloquial que usa un modelo cuando redacta para un lector no jurista
 doctrina. Un año suelto solo cuenta como cita cuando aparece junto a un tribunal
 nombrado.
 
-El criterio general es fallar del lado seguro: ante la duda, marcar de más y que lo
-revise una persona. Marcar de menos significa publicar una sentencia que no existe.
+### Lo que todavía no reconoce
+
+Lo que detecta como cita lo marca mientras no tenga su identificador declarado, pero
+hay formas que no detecta: plurales y listas (`SSTS 12/2020 y 34/2021`), «n.º», el
+punto de millar en el número, un salto de línea en medio de la cita o `ROJ STS …` sin
+dos puntos. Que `citasSinRespaldo` devuelva una lista vacía no prueba que el texto no
+cite nada: sigue haciendo falta que lo lea una persona.
 
 ## Alcance
 
@@ -125,10 +134,14 @@ este paquete te obliga a dar.
 - Una cita en prosa ya no abarca un ECLI o un ROJ que vaya por medio: `detectarCitas`
   devuelve dos citas donde antes devolvía una, y la que no tiene identificador
   propio queda sin respaldo.
-- `ecliDesdeRoj` devuelve `null` para un juzgado sin sede (`SJPI 1/2020`), como ya
-  hacía con la Audiencia Provincial y el TSJ: no consta un ECLI de juzgado sin
-  código de sede, así que `ECLI:ES:JPI:2020:1` ya no respalda a `SJPI 1/2020`
-  (declarar el ROJ tal cual sí lo respalda).
+- La forma corta sin `ROJ:` ni sede del TS, la AN, un TSJ o una AP (`STS 1234/2021`,
+  `SAP 55/2018`) deja de ser un ROJ: es el número de sentencia de una cita en prosa, y
+  esa cita queda sin respaldo aunque se declare su ECLI. Para respaldarla, el texto
+  tiene que llevar el identificador (`ROJ: STS 1234/2021` o el ECLI). `STC 190/2020` y
+  los juzgados no cambian.
+- `ecliDesdeRoj` devuelve `null` para cualquier juzgado: su ROJ se compara solo como
+  ROJ, así que `ECLI:ES:JPI:2020:1` no respalda a `SJPI 1/2020` (declarar el ROJ tal
+  cual sí lo respalda).
 
 ## Tests
 

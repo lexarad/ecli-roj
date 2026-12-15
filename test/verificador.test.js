@@ -193,7 +193,7 @@ test('accesibilidad: aria-live solo en el resumen y la página no depende de Jav
 
 test('analizarBorrador señala identificadores mal formados y no confunde leyes con ROJ', () => {
   const res = web.analizarBorrador(
-    'Según la Ley 39/2015 y ECLI:ES:TS:21:1234, véase la SAP 55/2018.',
+    'Según la Ley 39/2015 y ECLI:ES:TS:21:1234, véase la ROJ: SAP 55/2018.',
     'sentencia inventada 2020',
   )
   // Ley 39/2015 no debe aparecer como ROJ
@@ -201,7 +201,7 @@ test('analizarBorrador señala identificadores mal formados y no confunde leyes 
   // ECLI con año de 2 cifras y el declarado inválido quedan marcados como inválidos
   const invalidos = res.identificadores.filter((i) => !i.valido)
   assert.equal(invalidos.length, 2)
-  // SAP 55/2018 sí es un ROJ válido aunque no esté respaldado
+  // ROJ: SAP 55/2018 sí es un ROJ válido aunque no esté respaldado
   const sap = res.identificadores.find((i) => i.tipo === 'ROJ')
   assert.deepEqual(sap?.desglose, { tribunal: 'SAP', numero: 55, anio: 2018, sede: null })
   // La SAP sin respaldo y el ECLI mal escrito, que también cuenta como cita sin respaldo.
@@ -281,18 +281,65 @@ test('el redibujado espera 300 ms tras la última tecla y limpia el temporizador
 
 test('el verde de un identificador exige que esté declarado y respalde una cita', () => {
   const { ids, reloj } = montarFalso()
-  ids['borrador-texto'].value = 'Véase la STS 1234/2021 y la STS 99/2020.'
-  ids['borrador-declarados'].value = 'STS 1234/2021'
+  ids['borrador-texto'].value = 'Véase ROJ: STS 1234/2021 y ROJ: STS 99/2020.'
+  ids['borrador-declarados'].value = 'ROJ: STS 1234/2021'
   ids['borrador-texto'].disparar('input')
   reloj.avanzar()
 
   const items = ids['verificador-ids'].children
   const porId = (id) => items.find((li) => todosLosTextos(li).includes(id))
-  assert.equal(porId('STS 1234/2021').className, 'verif-item ok')
+  assert.equal(porId('ROJ: STS 1234/2021').className, 'verif-item ok')
+  // El origen dice lo que hizo el usuario: declararlo, no comprobarlo.
+  assert.ok(todosLosTextos(porId('ROJ: STS 1234/2021')).includes('en texto y declarado como comprobado'))
   // Forma correcta pero sin declarar: no es verde.
-  assert.notEqual(porId('STS 99/2020').className, 'verif-item ok')
+  assert.notEqual(porId('ROJ: STS 99/2020').className, 'verif-item ok')
   // La aclaración va junto a cada resultado de forma.
-  assert.ok(todosLosTextos(porId('STS 99/2020')).some((t) => /no comprueba que la resolución exista/.test(t)))
+  assert.ok(
+    todosLosTextos(porId('ROJ: STS 99/2020')).some((t) => /no comprueba que la resolución exista/.test(t)),
+  )
+})
+
+test('un número de sentencia sin «ROJ:» ni sede no se lista ni respalda como ROJ', () => {
+  const res = web.analizarBorrador(
+    'Como declara la STS 123/2020, de 12 de mayo, el plazo es de caducidad.',
+    'STS 123/2020, ECLI:ES:TS:2020:123',
+  )
+  assert.equal(res.totalSinRespaldo, 1)
+  assert.ok(!res.identificadores.some((i) => i.enTexto && /STS 123/.test(i.id)))
+  const corto = res.identificadores.find((i) => i.id === 'STS 123/2020')
+  assert.equal(corto.valido, false)
+  assert.equal(corto.respalda, false)
+  assert.match(web.describirDesglose(corto), /número de sentencia, no un ROJ/)
+})
+
+test('un identificador declarado con punto final respalda igual que sin él', () => {
+  // Entrada de la revisión adversarial: la lista decía «Forma correcta» y la cita «Sin respaldo».
+  const res = web.analizarBorrador('Véase ECLI:ES:TS:2021:1234.', 'ECLI:ES:TS:2021:1234.')
+  assert.equal(res.totalSinRespaldo, 0)
+  const declarado = res.identificadores.find((i) => i.declarado)
+  assert.equal(declarado.valido, true)
+  assert.equal(declarado.respalda, true)
+})
+
+test('el resumen habla de las citas detectadas y avisa de lo que no detecta', () => {
+  const { ids, reloj } = montarFalso()
+  ids['borrador-texto'].value = 'El Tribunal Supremo (ECLI:ES:TS:2021:1234) lo dice.'
+  ids['borrador-declarados'].value = 'ECLI:ES:TS:2021:1234'
+  ids['borrador-texto'].disparar('input')
+  reloj.avanzar()
+  assert.equal(
+    ids['verificador-resumen'].textContent,
+    `1 cita detectada · Todas las detectadas cuentan con respaldo declarado. ${web.AVISO_DETECTOR}`,
+  )
+  assert.equal(web.AVISO_DETECTOR, 'Puede haber citas que el detector no reconoce.')
+
+  ids['borrador-texto'].value = 'Sin citas.'
+  ids['borrador-texto'].disparar('input')
+  reloj.avanzar()
+  assert.equal(
+    ids['verificador-resumen'].textContent,
+    `0 citas de jurisprudencia detectadas en el borrador. ${web.AVISO_DETECTOR}`,
+  )
 })
 
 test('la página no dice «Todas cuentan con respaldo» si una cita va escondida tras un ECLI', () => {
@@ -316,16 +363,19 @@ test('una tira larga de puntuación en los declarados se analiza en tiempo linea
   assert.ok(ms < 1000, `analizarBorrador tardó ${ms.toFixed(0)} ms`)
 })
 
-test('los campos tienen tope de longitud y el verificador avisa si recorta', async () => {
+test('los campos no llevan maxlength: el verificador recorta y avisa', async () => {
   const html = await readFile(new URL('../docs/index.html', import.meta.url), 'utf8')
   const area = html.match(/<textarea[^>]*id="borrador-texto"[^>]*>/)?.[0] ?? ''
   const campo = html.match(/<input[^>]*id="borrador-declarados"[^>]*>/)?.[0] ?? ''
-  assert.match(area, new RegExp(`maxlength="${web.MAX_TEXTO}"`))
-  assert.match(campo, new RegExp(`maxlength="${web.MAX_DECLARADOS}"`))
+  assert.ok(area, 'falta el campo del borrador')
+  assert.ok(campo, 'falta el campo de declarados')
+  // Un maxlength corta el pegado en silencio en el navegador y la cita del final
+  // se pierde sin aviso (comprobado en Chrome con 100 145 caracteres).
+  assert.doesNotMatch(html, /maxlength/i)
   assert.equal(web.MAX_TEXTO, 100000)
   assert.equal(web.MAX_DECLARADOS, 20000)
 
-  // Un pegado que se salte el maxlength: se analiza solo lo que cabe y se dice.
+  // Un pegado más largo que el tope: se analiza solo lo que cabe y se dice.
   const { ids, reloj } = montarFalso()
   ids['borrador-texto'].value = 'a'.repeat(web.MAX_TEXTO) + ' la STS 1/2020.'
   ids['borrador-declarados'].value = 'STS 1/2020,' + ' '.repeat(web.MAX_DECLARADOS)

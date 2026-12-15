@@ -141,13 +141,13 @@
           <button type="button" class="btn-mini" id="btn-limpiar">Limpiar</button>
         </div>
       </div>
-      <textarea id="borrador-texto" class="verif-input" rows="4" maxlength="100000" spellcheck="false"></textarea>
+      <textarea id="borrador-texto" class="verif-input" rows="4" spellcheck="false"></textarea>
     </div>
     <div class="verif-field">
       <div class="verif-label-row">
         <label for="borrador-declarados">Identificadores ya comprobados (opcional, separados por comas)</label>
       </div>
-      <input id="borrador-declarados" class="verif-input mono" type="text" maxlength="20000" spellcheck="false">
+      <input id="borrador-declarados" class="verif-input mono" type="text" spellcheck="false">
     </div>
     <p class="verif-note">Evaluación 100 % en tu navegador: cero llamadas de red y cero datos enviados a ningún servidor.</p>
     <p class="verif-note">Comprueba la forma de cada identificador y si respalda la cita; no comprueba que la resolución exista. Eso se contrasta en el CENDOJ.</p>
@@ -168,12 +168,12 @@
 <pre><code>import { citasSinRespaldo } from 'ecli-roj'
 
 const texto = `
-  Como recuerda la STS 1234/2021, el plazo es de tres meses. Sin embargo,
-  el Tribunal Constitucional, en su sentencia 190/2020, declaró lo contrario.
+  Como recuerda el Tribunal Supremo (ROJ: STS 1234/2021), el plazo es de tres meses.
+  Sin embargo, el Tribunal Constitucional, en su sentencia 190/2020, declaró lo contrario.
 `
 
 citasSinRespaldo(texto, ['ROJ: STS 1234/2021'])
-// → [{ cita: 'Tribunal Constitucional, en su sentencia 190/2020', indice: 80 }]
+// → [{ cita: 'Tribunal Constitucional, en su sentencia 190/2020', indice: 104 }]
 //   La segunda cita no está respaldada: o se comprueba, o no se publica.</code></pre>
 
   <table>
@@ -195,8 +195,9 @@ citasSinRespaldo(texto, ['ROJ: STS 1234/2021'])
   abreviaturas dejó pasar diez citas inventadas seguidas, todas escritas en la forma que usa un
   modelo cuando se dirige a un lector no jurista.</p>
   <p class="muted">Deliberadamente no marca «mi sentencia de divorcio de 2019»: es el caso del
-  propio usuario, no una cita de doctrina. El criterio es fallar del lado seguro — marcar de más
-  cuesta una revisión; marcar de menos publica una sentencia que no existe.</p>
+  propio usuario, no una cita de doctrina. Lo que reconoce como cita lo marca mientras no tenga
+  su identificador declarado, pero hay formas que no reconoce (plurales como «SSTS», listas de
+  números): que no marque nada no prueba que no haya citas.</p>
 </section>
 
 <section>

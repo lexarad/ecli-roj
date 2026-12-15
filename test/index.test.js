@@ -32,8 +32,8 @@ test('ECLI válido e inválido', () => {
 
 test('ROJ válido e inválido', () => {
   assert.ok(esRoj('ROJ: STS 1234/2021'))
-  assert.ok(esRoj('STS 1234/2021')) // forma corta
   assert.ok(esRoj('roj:  sap 55/2018'))
+  assert.ok(esRoj('STC 190/2020'))
 
   assert.ok(!esRoj('STS 1234/21')) // año de dos cifras
   assert.ok(!esRoj('SENTENCIA 1234/2021')) // más de 5 letras
@@ -72,13 +72,38 @@ test('parseRoj descompone y rechaza', () => {
     anio: 2018,
     sede: null,
   })
-  assert.deepEqual(parseRoj('STS 1234/2021'), {
+  assert.deepEqual(parseRoj('ROJ: STS 1234/2021'), {
     tribunal: 'STS',
     numero: 1234,
     anio: 2021,
     sede: null,
   })
   assert.equal(parseRoj('ECLI:ES:TS:2021:1234'), null)
+})
+
+test('sin «ROJ:» ni sede, el número de una STS, SAN, STSJ o SAP es una cita, no un ROJ', () => {
+  for (const corta of ['STS 1234/2021', 'SAN 2389/2014', 'STSJ 5/2020', 'SAP 55/2018', 'ATS 7/2020']) {
+    assert.ok(!esRoj(corta), corta)
+    assert.equal(parseRoj(corta), null, corta)
+    assert.equal(claveResolucion(corta), null, corta)
+  }
+  // Con prefijo o sede sí es un ROJ; el TC y los juzgados no cambian.
+  for (const roj of ['ROJ: STS 1234/2021', 'ROJ: SAP 55/2018', 'SAP M 55/2018', 'STC 190/2020', 'SJPI 1/2020']) {
+    assert.ok(esRoj(roj), roj)
+  }
+  // Las entradas de la revisión adversarial.
+  assert.equal(
+    citasSinRespaldo('Como declara la STS 123/2020, de 12 de mayo, el plazo es de caducidad.', [
+      'ECLI:ES:TS:2020:123',
+    ]).length,
+    1,
+  )
+  assert.deepEqual(
+    citasSinRespaldo('Véase la STS 123/2020, de 12 de mayo (ECLI:ES:TS:2020:1234).', ['ECLI:ES:TS:2020:1234'])
+      .map((h) => h.cita),
+    ['STS 123/2020'],
+  )
+  assert.deepEqual(citasSinRespaldo('Así, ROJ: STS 123/2020.', ['ECLI:ES:TS:2020:123']), [])
 })
 
 // ── ROJ con sede (Audiencias Provinciales, TSJ, juzgados) ────────────────────
@@ -112,42 +137,57 @@ test('ROJ con sede entre el tipo y el número', () => {
   // Sede que no existe, o sede en un órgano que no la lleva.
   assert.ok(!esRoj('SAP LUGO 55/2018'))
   assert.ok(!esRoj('STS M 1234/2021'))
-  assert.ok(!esRoj('STSJ M 1234/2021'))
+  assert.ok(!esRoj('STSJ XX 1234/2021'))
+})
+
+test('TSJ de Madrid y de Navarra: «M» y «NA», como las publica el CENDOJ', () => {
+  // «Roj: STSJ M 9537/2023 - ECLI:ES:TSJM:2023:9537», «Roj: STSJ NA 352/2024 - ECLI:ES:TSJNA:2024:352».
+  assert.equal(ecliDesdeRoj('STSJ M 9537/2023'), 'ECLI:ES:TSJM:2023:9537')
+  assert.equal(ecliDesdeRoj('STSJ NA 352/2024'), 'ECLI:ES:TSJNA:2024:352')
+  assert.deepEqual(citasSinRespaldo('Así lo dice la STSJ M 1234/2020.', ['ECLI:ES:TSJM:2020:1234']), [])
+  assert.deepEqual(citasSinRespaldo('Así lo dice la STSJ NA 386/2018.', ['ECLI:ES:TSJNA:2018:386']), [])
+  assert.ok(!esRoj('STSJ MAD 1234/2020'))
+  assert.ok(!esRoj('STSJ NAV 1234/2020'))
 })
 
 test('ecliDesdeRoj deriva el ECLI cuando es derivable', () => {
-  assert.equal(ecliDesdeRoj('SAN 2389/2014'), 'ECLI:ES:AN:2014:2389')
+  assert.equal(ecliDesdeRoj('ROJ: SAN 2389/2014'), 'ECLI:ES:AN:2014:2389')
   assert.equal(ecliDesdeRoj('STSJ CL 782/2011'), 'ECLI:ES:TSJCL:2011:782')
   assert.equal(ecliDesdeRoj('STSJ CAT 1234/2020'), 'ECLI:ES:TSJCAT:2020:1234')
   assert.equal(ecliDesdeRoj('ROJ: SAP M 1234/2020'), 'ECLI:ES:APM:2020:1234')
-  assert.equal(ecliDesdeRoj('SJM A 1014/2017'), 'ECLI:ES:JMA:2017:1014')
-  assert.equal(ecliDesdeRoj('STS 1234/2021'), 'ECLI:ES:TS:2021:1234')
+  assert.equal(ecliDesdeRoj('ROJ: STS 1234/2021'), 'ECLI:ES:TS:2021:1234')
+  assert.equal(ecliDesdeRoj('STC 190/2020'), 'ECLI:ES:TC:2020:190')
   // Los autos llevan la «A» al final del número del ECLI.
-  assert.equal(ecliDesdeRoj('AAN 199/2015'), 'ECLI:ES:AN:2015:199A')
+  assert.equal(ecliDesdeRoj('ROJ: AAN 199/2015'), 'ECLI:ES:AN:2015:199A')
   // Una Audiencia Provincial o un TSJ sin sede no tienen ECLI derivable.
-  assert.equal(ecliDesdeRoj('SAP 55/2018'), null)
+  assert.equal(ecliDesdeRoj('ROJ: SAP 55/2018'), null)
+  assert.equal(ecliDesdeRoj('ROJ: STSJ 5/2020'), null)
   assert.equal(ecliDesdeRoj('Ley 39/2015'), null)
 })
 
-test('un juzgado sin sede no tiene ECLI derivable y su ECLI no lo respalda', () => {
-  // No consta un ECLI de juzgado sin código de sede: se trata igual que AP y TSJ.
-  for (const roj of ['SJPI 1/2020', 'AJPI 3/2020', 'SJM 5/2019', 'SJSO 7/2021', 'STSJ 5/2020']) {
+test('un juzgado se compara solo por su ROJ: no se deriva ECLI', () => {
+  for (const roj of ['SJPI 1/2020', 'AJPI 3/2020', 'SJM 5/2019', 'SJSO 7/2021', 'SJPI M 1/2020', 'SJM A 1014/2017']) {
     assert.equal(ecliDesdeRoj(roj), null, roj)
   }
-  assert.equal(ecliDesdeRoj('SJPI M 1/2020'), 'ECLI:ES:JPIM:2020:1')
   assert.equal(citasSinRespaldo('Véase la SJPI 1/2020.', ['ECLI:ES:JPI:2020:1']).length, 1)
-  // Declarado tal cual, el ROJ sin sede sí se respalda a sí mismo.
+  assert.equal(citasSinRespaldo('Véase la SJPI M 1/2020.', ['ECLI:ES:JPIM:2020:1']).length, 1)
+  // Declarado tal cual, el ROJ se respalda a sí mismo.
   assert.deepEqual(citasSinRespaldo('Véase la SJPI 1/2020.', ['SJPI 1/2020']), [])
+  assert.deepEqual(citasSinRespaldo('Véase la SJM A 1014/2017.', ['roj: sjm a 1014/2017']), [])
+  // Las entradas de la revisión adversarial: juzgado y sede distintos, mismas letras.
+  assert.equal(citasSinRespaldo('Véase la SJPI B 5/2020.', ['SJP IB 5/2020']).length, 1)
+  assert.equal(citasSinRespaldo('Véase la SJPI IB 5/2020.', ['SJPII B 5/2020']).length, 1)
+  assert.notEqual(claveResolucion('SJPI B 5/2020'), claveResolucion('SJP IB 5/2020'))
 })
 
 test('declarar el ECLI respalda la cita por ROJ, y al revés', () => {
   assert.deepEqual(citasSinRespaldo('Así lo dice la STSJ CAT 1234/2020.', ['ECLI:ES:TSJCAT:2020:1234']), [])
   assert.deepEqual(citasSinRespaldo('Véase ECLI:ES:APM:2020:1234.', ['ROJ: SAP M 1234/2020']), [])
-  assert.deepEqual(citasSinRespaldo('Véase la STS 1234/2021.', ['ECLI:ES:TS:2021:1234']), [])
+  assert.deepEqual(citasSinRespaldo('Véase ROJ: STS 1234/2021.', ['ECLI:ES:TS:2021:1234']), [])
   assert.equal(claveResolucion('ROJ: SAP M 1234/2020'), claveResolucion('ECLI:ES:APM:2020:1234'))
   // Otro tribunal u otro número no es la misma resolución.
-  assert.equal(citasSinRespaldo('Véase la STS 1234/2021.', ['ECLI:ES:AN:2021:1234']).length, 1)
-  assert.equal(citasSinRespaldo('Véase el ATS 1234/2021.', ['ECLI:ES:TS:2021:1234']).length, 1)
+  assert.equal(citasSinRespaldo('Véase ROJ: STS 1234/2021.', ['ECLI:ES:AN:2021:1234']).length, 1)
+  assert.equal(citasSinRespaldo('Véase ROJ: ATS 1234/2021.', ['ECLI:ES:TS:2021:1234']).length, 1)
 })
 
 // ── Lo que no es un ROJ ──────────────────────────────────────────────────────
@@ -172,10 +212,10 @@ test('leyes y repertorios privados no son ROJ', () => {
 })
 
 test('el año del ROJ tiene que ser razonable', () => {
-  assert.ok(!esRoj('STS 1234/1950'))
-  assert.ok(!esRoj(`STS 1/${new Date().getFullYear() + 2}`))
-  assert.ok(esRoj('STS 1/1979'))
-  assert.ok(esRoj(`STS 1/${new Date().getFullYear() + 1}`))
+  assert.ok(!esRoj('ROJ: STS 1234/1950'))
+  assert.ok(!esRoj(`ROJ: STS 1/${new Date().getFullYear() + 2}`))
+  assert.ok(esRoj('ROJ: STS 1/1979'))
+  assert.ok(esRoj(`ROJ: STS 1/${new Date().getFullYear() + 1}`))
 })
 
 // ── Identificador mal escrito: nunca el prefijo como válido ──────────────────
@@ -185,7 +225,7 @@ test('un identificador con caracteres pegados no se recorta a su prefijo válido
     const citas = detectarCitas(texto)
     assert.ok(citas.length >= 1, texto)
     assert.ok(!citas.some((c) => c.cita === 'STS 1234/2021' || /2021$/.test(c.cita)), texto)
-    assert.equal(citasSinRespaldo(texto, ['STS 1234/2021']).length, citas.length, texto)
+    assert.equal(citasSinRespaldo(texto, ['ROJ: STS 1234/2021']).length, citas.length, texto)
   }
 
   const conSufijo = detectarCitas('Véase ECLI:ES:TS:2021:1234-B en el fondo.')
@@ -200,11 +240,41 @@ test('un identificador con caracteres pegados no se recorta a su prefijo válido
 })
 
 test('identificadoresEnTexto solo devuelve identificadores completos', () => {
-  assert.deepEqual(identificadoresEnTexto('la STS 1234/2021 y ECLI:ES:TS:2021:99.'), [
-    'STS 1234/2021',
+  assert.deepEqual(identificadoresEnTexto('la ROJ: STS 1234/2021 y ECLI:ES:TS:2021:99.'), [
+    'ROJ: STS 1234/2021',
     'ECLI:ES:TS:2021:99',
   ])
-  assert.deepEqual(identificadoresEnTexto('STS 1234/20212 y ECLI:ES:TS:2021:1234-B'), [])
+  assert.deepEqual(identificadoresEnTexto('la STS 1234/2021 y la SAP M 5/2020'), ['SAP M 5/2020'])
+  assert.deepEqual(identificadoresEnTexto('ROJ: STS 1234/20212 y ECLI:ES:TS:2021:1234-B'), [])
+})
+
+test('el límite de un identificador se comprueba en el texto, no en la cita recortada', () => {
+  // Entradas de la revisión adversarial: la cita del ECLI se corta antes de lo
+  // pegado («-» y salto, «-» y espacio) o detrás de una letra pegada delante.
+  for (const texto of [
+    'Véase ECLI:ES:TS:2021:1234-\nB.',
+    'Véase ECLI:ES:TS:2021:1234- B.',
+    'Véase xECLI:ES:TS:2021:1234.',
+  ]) {
+    assert.equal(citasSinRespaldo(texto, ['ECLI:ES:TS:2021:1234']).length, 1, JSON.stringify(texto))
+  }
+  // Contraprueba: el mismo ECLI bien cerrado sí respalda.
+  assert.deepEqual(citasSinRespaldo('Véase ECLI:ES:TS:2021:1234.\nB.', ['ECLI:ES:TS:2021:1234']), [])
+})
+
+test('lo que queda de una cita no puede contener «ECLI:» ni «ROJ:»', () => {
+  // Entradas de la revisión adversarial: un ECLI mal pegado a otro bien formado.
+  for (const texto of [
+    'Véase ECLI:ES:TS:2021:1234/ECLI:ES:TS:2020:99.',
+    'Véase ECLI:ES:TS:2021:1234.ECLI:ES:TS:2020:99.',
+  ]) {
+    assert.equal(citasSinRespaldo(texto, ['ECLI:ES:TS:2020:99']).length, 1, texto)
+  }
+  // Contraprueba: separados, cada uno es su propia cita.
+  assert.deepEqual(
+    citasSinRespaldo('Véase ECLI:ES:TS:2021:1234 y ECLI:ES:TS:2020:99.', ['ECLI:ES:TS:2020:99']).map((h) => h.cita),
+    ['ECLI:ES:TS:2021:1234'],
+  )
 })
 
 // ── Respaldo por igualdad, no por subcadena ──────────────────────────────────
@@ -212,10 +282,11 @@ test('identificadoresEnTexto solo devuelve identificadores completos', () => {
 test('el respaldo exige el mismo identificador, no uno que lo contenga', () => {
   assert.equal(citasSinRespaldo('Véase ECLI:ES:TS:2021:12345.', ['ECLI:ES:TS:2021:1234']).length, 1)
   assert.equal(citasSinRespaldo('Véase ECLI:ES:TS:2021:1234.', ['ECLI:ES:TS:2021:1']).length, 1)
-  assert.equal(citasSinRespaldo('Véase la STS 12345/2021.', ['STS 1234/2021']).length, 1)
-  assert.equal(citasSinRespaldo('Véase la STS 1234/2021.', ['STS 12345/2021']).length, 1)
+  assert.equal(citasSinRespaldo('Véase ROJ: STS 12345/2021.', ['ROJ: STS 1234/2021']).length, 1)
+  assert.equal(citasSinRespaldo('Véase ROJ: STS 1234/2021.', ['ROJ: STS 12345/2021']).length, 1)
   // Normalización: mayúsculas, espacios y el prefijo ROJ:.
-  assert.deepEqual(citasSinRespaldo('Véase la sts  1234/2021.', ['ROJ: STS 1234/2021']), [])
+  assert.deepEqual(citasSinRespaldo('Véase roj:  sts  1234/2021.', ['ROJ: STS 1234/2021']), [])
+  assert.deepEqual(citasSinRespaldo('Véase la sap  m 55/2018.', ['SAP M 55/2018']), [])
 })
 
 // ── Detección en prosa ───────────────────────────────────────────────────────
@@ -259,8 +330,9 @@ test('detectarCitas devuelve todas las apariciones con su posición', () => {
 // ── El uso real: citas sin respaldo ──────────────────────────────────────────
 
 test('una cita respaldada por su identificador no se marca', () => {
-  const texto = 'Como recuerda la STS 1234/2021, el plazo es de tres meses.'
+  const texto = 'Como recuerda el Tribunal Supremo (ROJ: STS 1234/2021), el plazo es de tres meses.'
   assert.deepEqual(citasSinRespaldo(texto, ['ROJ: STS 1234/2021']), [])
+  assert.deepEqual(citasSinRespaldo(texto, ['ECLI:ES:TS:2021:1234']), [])
 })
 
 test('una cita sin identificador declarado se marca', () => {
@@ -283,16 +355,16 @@ test('una cita sin respaldo no se esconde tras un identificador declarado', () =
     ['El Tribunal Supremo (ECLI:ES:TS:2021:1234) y la sentencia 99/2020 lo dicen.', /99\/2020/],
     ['El Tribunal Supremo (ECLI:ES:TS:2021:1234), y la sentencia de 12 de mayo de 2020 lo dicen.', /12 de mayo de 2020/],
     ['El TS (ECLI:ES:TS:2021:1234) y el auto 55/2019 lo dicen.', /55\/2019/],
-    ['El Tribunal Supremo (STS 1234/2021) y la sentencia 99/2020 lo dicen.', /99\/2020/],
+    ['El Tribunal Supremo (ROJ: STS 1234/2021) y la sentencia 99/2020 lo dicen.', /99\/2020/],
   ]) {
-    const sin = citasSinRespaldo(texto, declarados.concat('STS 1234/2021'))
+    const sin = citasSinRespaldo(texto, declarados.concat('ROJ: STS 1234/2021'))
     assert.ok(sin.length >= 1, texto)
     assert.ok(sin.some((h) => escondida.test(h.cita)), texto)
     assert.ok(sin.every((h) => !/ECLI:|STS 1234/.test(h.cita)), texto)
   }
   // Contraprueba: la cita del tribunal con su ECLI declarado sigue respaldada.
   assert.deepEqual(citasSinRespaldo('El Tribunal Supremo (ECLI:ES:TS:2021:1234) lo dice.', declarados), [])
-  assert.deepEqual(citasSinRespaldo('El TS, en la STS 1234/2021, lo dice.', ['STS 1234/2021']), [])
+  assert.deepEqual(citasSinRespaldo('El TS, en la ROJ: STS 1234/2021, lo dice.', ['ROJ: STS 1234/2021']), [])
 })
 
 test('una fecha junto a un identificador declarado: qué se marca', () => {
