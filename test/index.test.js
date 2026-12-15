@@ -648,8 +648,15 @@ test('tercer estado: un órgano o un tipo distintos del identificador dejan la c
     // Sin órgano ni tipo basta el año; un ECLI de la UE no dice el tipo.
     ['Así lo dijo la resolución 99/2021 (ECLI:ES:AN:2021:1234).', 'ECLI:ES:AN:2021:1234'],
     ['La sentencia del TJUE de 3 de marzo de 2021 (ECLI:EU:C:2021:164) lo dice.', 'ECLI:EU:C:2021:164'],
+    // «autos» en plural es el procedimiento, no un auto.
+    ['La STS dictada en autos 123/2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
+    ['La sentencia dictada en los autos 123/2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
   ]
   for (const [t, d] of ambar) assert.equal(citasSinRespaldo(t, [d])[0]?.juntoA, d, t)
+  for (const [t, d] of [
+    ['El auto 123/2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
+    ['El Auto 123/2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
+  ]) assert.ok(soloRojo(t, d), t)
 })
 
 test('tercer estado: el guion duro del asunto del TJUE cuenta como guion', () => {
@@ -783,6 +790,8 @@ test('tercer estado: un identificador junto a dos citas de número distinto las 
     'sentencia 1 / 2021 (ECLI:ES:TS:2021:1234). STS 2/2021 (ECLI:ES:TS:2021:1234).',
     'sentencia 1.234 - 2021 (ECLI:ES:TS:2021:1234). sentencia 1235/2021 (ECLI:ES:TS:2021:1234).',
     'STS 1/2021 (ECLI:ES:TS:2021:1234). sentencia 2 - 21 (ECLI:ES:TS:2021:1234).',
+    'STS 10/2021 (ECLI:ES:TS:2021:1234). STS 1/2021 (ECLI:ES:TS:2021:1234).',
+    'STS 0100/2021 (ECLI:ES:TS:2021:1234). STS 1/2021 (ECLI:ES:TS:2021:1234).',
   ]) {
     const r = citasSinRespaldo(t, d)
     assert.equal(r.length, 2, t)
@@ -793,6 +802,10 @@ test('tercer estado: un identificador junto a dos citas de número distinto las 
     'sentencia 1-2021 (ECLI:ES:TS:2021:1234). STS 1/21 (ECLI:ES:TS:2021:1234).',
     'sentencia 1.234 / 2021 (ECLI:ES:TS:2021:1234). STS 1234/2021 (ECLI:ES:TS:2021:1234).',
     'sentencia 3/2021 de 4 de mayo de 2021 (ECLI:ES:TS:2021:1234). sentencia 3-2021 de 4 de mayo de 2021 (ECLI:ES:TS:2021:1234).',
+    // El cero delante no cambia el número.
+    'STS 099/2021 (ECLI:ES:TS:2021:1234). STS 99/2021 (ECLI:ES:TS:2021:1234).',
+    'sentencia 007 / 2021 (ECLI:ES:TS:2021:1234). sentencia 7-2021 (ECLI:ES:TS:2021:1234).',
+    'STS 0/2021 (ECLI:ES:TS:2021:1234). STS 00/2021 (ECLI:ES:TS:2021:1234).',
   ]) {
     const r = citasSinRespaldo(t, d)
     assert.equal(r.length, 2, t)

@@ -755,7 +755,8 @@ function tiposNombrados(cita) {
   const inicial = cita.match(RE_ABREVIATURA_INICIAL)
   if (inicial) tipos.add(organoDeAbreviatura(inicial[0].toUpperCase()).tipo)
   for (const m of cita.matchAll(RE_ABREVIATURA_EN_CITA)) tipos.add(organoDeAbreviatura(m[0]).tipo)
-  if (/\bautos?\b/i.test(cita)) tipos.add('A')
+  // «autos» en plural es el procedimiento («dictada en autos 123/2021»), como en RESOL_SENTENCIA.
+  if (/\bauto\b/i.test(cita)) tipos.add('A')
   if (/\bsentencias?\b/i.test(cita)) tipos.add('S')
   return [...tipos]
 }
@@ -809,7 +810,8 @@ function referenciaDeCita(cita) {
   const m = sinFechaCorta.replace(/(\d)\.(?=\d{3})/g, '$1').match(RE_NUMERO_CITA)
   // «99/21» y «99/2021» son la misma: las citas que se comparan ya tienen un año
   // compatible con el mismo identificador, así que basta con sus dos últimas cifras.
-  const numero = m ? `${m[1]}/${m[2].length === 4 ? m[2].slice(2) : m[2]}` : null
+  // «099/2021» es la 99/2021: el cero delante no cambia el número.
+  const numero = m ? `${m[1].replace(/^0+(?=\d)/, '')}/${m[2].length === 4 ? m[2].slice(2) : m[2]}` : null
   return { numero, dias }
 }
 
