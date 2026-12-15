@@ -381,7 +381,7 @@ test('una fecha junto a un identificador declarado: qué se marca', () => {
 })
 
 test('lo que queda al quitar los identificadores declarados no puede nombrar otra resolución', () => {
-  // La ventana de 25 caracteres de una abreviatura puede abarcar un ECLI.
+  // La ventana de 60 caracteres de una abreviatura puede abarcar un ECLI.
   const texto = 'Véase la STS (ECLI:ES:TS:2021:1234) 99/2020.'
   assert.equal(detectarCitas(texto).length, 1)
   assert.equal(citasSinRespaldo(texto, ['ECLI:ES:TS:2021:1234']).length, 1)
@@ -635,6 +635,8 @@ test('tercer estado: un órgano o un tipo distintos del identificador dejan la c
     ['El TEDH, en su sentencia de 3 de marzo de 2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
     // Un juzgado de lo penal no es uno de primera instancia de Madrid.
     ['La SJP de 3 de marzo de 2021 (ROJ: SJPI M 1234/2021) dice X.', 'ROJ: SJPI M 1234/2021'],
+    // Ni con la sede B: «JPI» + «B» no se lee como «JP» + «IB» (Illes Balears).
+    ['La SJP de 3 de marzo de 2021 (ROJ: SJPI B 1234/2021) dice X.', 'ROJ: SJPI B 1234/2021'],
     // La forma coloquial dentro de la cita: «del Supremo», «del Constitucional», «la AN», «la AP de X».
     ['La sentencia del Supremo 9/2021 (ECLI:ES:AN:2021:9) dice X.', 'ECLI:ES:AN:2021:9'],
     ['La sentencia del Constitucional 190/2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
@@ -647,7 +649,10 @@ test('tercer estado: un órgano o un tipo distintos del identificador dejan la c
   const ambar = [
     ['La sentencia de la AP de Madrid 9/2021 (ECLI:ES:APM:2021:5) dice X.', 'ECLI:ES:APM:2021:5'],
     ['La sentencia del Supremo 9/2021 (ECLI:ES:TS:2021:9) dice X.', 'ECLI:ES:TS:2021:9'],
-    // «AN» y «AP» solo en mayúsculas y como palabra entera.
+    // Esto es un límite, no lo que se busca: «AN» y «AP» solo cuentan en
+    // mayúsculas y como palabra entera, para no leerlas dentro de otras palabras.
+    // Por eso «la an» y «la ap» en minúsculas no fijan el órgano y quedan en ámbar
+    // (nunca en verde). Si un día se reconocen, estas dos pueden pasar a rojo.
     ['La sentencia de la an 9/2021 (ECLI:ES:TS:2021:5) dice X.', 'ECLI:ES:TS:2021:5'],
     ['La sentencia de la ap 9/2021 (ECLI:ES:TS:2021:5) dice X.', 'ECLI:ES:TS:2021:5'],
     ['La sentencia de APELACIÓN 9/2021 (ECLI:ES:TS:2021:5) dice X.', 'ECLI:ES:TS:2021:5'],
@@ -901,6 +906,254 @@ test('tercer estado: un identificador junto a dos citas de número distinto las 
   const t0 = performance.now()
   citasSinRespaldo(t, d)
   assert.ok(performance.now() - t0 < 1500)
+})
+
+// ── Formas corrientes de citar (PR #8) ───────────────────────────────────────
+
+test('detecta la abreviatura con sede, sección, sala o «núm.» antes del número', () => {
+  // Antes no se detectaban: una cita inventada así salía como si no hubiera cita.
+  const casos = [
+    ['La SAP de Madrid (Sección 28.ª) 9/2021 declara X.', 'SAP de Madrid (Sección 28.ª) 9/2021'],
+    ['La SAP Barcelona (Sección 15.ª) 120/2021 declara X.', 'SAP Barcelona (Sección 15.ª) 120/2021'],
+    ['La SAP Barcelona, Sección 15.ª, núm. 120/2021 declara X.', 'SAP Barcelona, Sección 15.ª, núm. 120/2021'],
+    ['La STSJ de Canarias (Las Palmas) 9/2021 declara X.', 'STSJ de Canarias (Las Palmas) 9/2021'],
+    ['La STSJ de Castilla-La Mancha núm. 9/2021 declara X.', 'STSJ de Castilla-La Mancha núm. 9/2021'],
+    ['STSJ de Andalucía (Sevilla), Sala de lo Social, 1200/2020', 'STSJ de Andalucía (Sevilla), Sala de lo Social, 1200/2020'],
+    ['SAP de Santa Cruz de Tenerife 9/2021', 'SAP de Santa Cruz de Tenerife 9/2021'],
+    ['STS 99 / 2021', 'STS 99 / 2021'],
+    ['La SAP de San Sebastián 5/2019 dice X.', 'SAP de San Sebastián 5/2019'],
+  ]
+  for (const [t, cita] of casos) {
+    assert.deepEqual(detectarCitas(t).map((c) => c.cita), [cita], t)
+    assert.deepEqual(citasSinRespaldo(t).map((c) => c.cita), [cita], t)
+  }
+  // La sede que nombran se compara con la del identificador.
+  const ambar = [
+    ['La SAP de Madrid (Sección 28.ª) 9/2021 (ECLI:ES:APM:2021:9) declara X.', 'ECLI:ES:APM:2021:9'],
+    ['La STSJ de Canarias (Las Palmas) 9/2021 (ECLI:ES:TSJICAN:2021:9) declara X.', 'ECLI:ES:TSJICAN:2021:9'],
+    ['SAP de Santa Cruz de Tenerife 9/2021 (ECLI:ES:APTF:2021:9)', 'ECLI:ES:APTF:2021:9'],
+  ]
+  for (const [t, d] of ambar) assert.equal(citasSinRespaldo(t, [d])[0]?.juntoA, d, t)
+  for (const [t, d] of [
+    ['La SAP de Madrid (Sección 28.ª) 9/2021 (ECLI:ES:APB:2021:9) declara X.', 'ECLI:ES:APB:2021:9'],
+    ['La STSJ de Canarias (Las Palmas) 9/2021 (ECLI:ES:TSJAND:2021:9) declara X.', 'ECLI:ES:TSJAND:2021:9'],
+    ['SAP de Santa Cruz de Tenerife 9/2021 (ECLI:ES:APGC:2021:9)', 'ECLI:ES:APGC:2021:9'],
+  ]) assert.ok(soloRojo(t, d), t)
+})
+
+test('la ventana de la abreviatura no cruza un año ni otra abreviatura', () => {
+  // El número que sigue a «de AAAA» es de otra cosa (un recurso); el año ya es la cita.
+  assert.deepEqual(detectarCitas('La STS de 2020 (rec. 5/2019) dice X.').map((c) => c.cita), ['STS de 2020'])
+  // El número que sigue a otra abreviatura es de esa otra.
+  assert.deepEqual(
+    detectarCitas('La STS de 3 de mayo, que confirma la SAP 5/2019, dice X.').map((c) => c.cita),
+    ['SAP 5/2019'],
+  )
+  assert.deepEqual(
+    detectarCitas('La STS confirmó lo que dijo la SAP 5/2019.').map((c) => c.cita),
+    ['SAP 5/2019'],
+  )
+})
+
+test('la ventana de la abreviatura sí cruza «de» + el número y «desde AAAA»', () => {
+  // Cuatro cifras seguidas de «/» son el número, no un año; «desde» no es «de».
+  for (const [t, cita] of [
+    ['La STS de 1234/2021 dice X.', 'STS de 1234/2021'],
+    ['La STS de 2021/1234 dice X.', 'STS de 2021/1234'],
+    ['La STS (desde 2019) 5/2021 dice X.', 'STS (desde 2019) 5/2021'],
+    ['La STS de 2021 / 1234 dice X.', 'STS de 2021 / 1234'],
+    ['La STS de 2021\t/\t1234 dice X.', 'STS de 2021\t/\t1234'],
+  ]) {
+    assert.deepEqual(detectarCitas(t).map((c) => c.cita), [cita], t)
+    assert.deepEqual(citasSinRespaldo(t).map((c) => c.cita), [cita], t)
+  }
+  // Junto a su identificador queda en ámbar, nunca verde.
+  assert.deepEqual(
+    citasSinRespaldo('La STS de 1234/2021 (ECLI:ES:TS:2021:1234) dice X.', ['ECLI:ES:TS:2021:1234']),
+    [{ cita: 'STS de 1234/2021', indice: 3, juntoA: 'ECLI:ES:TS:2021:1234' }],
+  )
+})
+
+test('«de AAAA / N» con una cifra o punto de millar tras la barra sale en rojo y no se traga otro identificador', () => {
+  for (const [t, declarados, esperada] of [
+    ['La STS de 2021 / 5, según ROJ: SAN 39/2015, dice X.', ['ROJ: SAN 39/2015'], 'STS de 2021 / 5'],
+    ['La STS de 2021\t/\t5, según ROJ: SAN 39/2015, dice X.', ['ROJ: SAN 39/2015'], 'STS de 2021\t/\t5'],
+    ['La STS de 2021 / 1.234, según ROJ: SAN 39/2015, dice X.', ['ROJ: SAN 39/2015'], 'STS de 2021 / 1.234'],
+    ['La STS de 2021 / 5, según Ley 39/2015 (ECLI:ES:TS:2015:39) dice X.', ['ECLI:ES:TS:2015:39'], 'STS de 2021 / 5'],
+    ['La STS de 2021/5 dice X.', [], 'STS de 2021/5'],
+    ['La STS de 2021/1.234 dice X.', [], 'STS de 2021/1.234'],
+    ['La STS 2021/1.234 (ROJ: STS 5/2021) dice X.', ['ROJ: STS 5/2021'], 'STS 2021/1.234'],
+  ]) {
+    const r = citasSinRespaldo(t, declarados)
+    assert.deepEqual(r.map((c) => c.cita), [esperada], t)
+    assert.ok(r.every((c) => !('juntoA' in c)), t)
+  }
+})
+
+test('el número y las listas tras «de AAAA» o «(de AAAA)» no pierden ningún aviso', () => {
+  for (const [t, declarados, esperadas] of [
+    ['Las SSTS (de 2019) 5/2021 y 6/2021 dicen X.', [], ['SSTS (de 2019) 5/2021', '6/2021']],
+    ['Las SSTS de 2019 núm. 5/2019 y 6/2021 dicen X.', [], ['SSTS de 2019 núm. 5/2019', '6/2021']],
+    ['La SAP de Madrid de 2020 5/2021, 99/2020 dice X.', [], ['SAP de Madrid de 2020 5/2021', '99/2020']],
+    [
+      'La STS 99/2021 (ECLI:ES:TS:2021:99). La STS (de 2021) 5/2021 (ECLI:ES:TS:2021:99).',
+      ['ECLI:ES:TS:2021:99'],
+      ['STS 99/2021', 'STS (de 2021) 5/2021'],
+    ],
+    ['Las SSTS de 2020 (rec. 5/2019) y 6/2021 dicen X.', [], ['SSTS de 2020', '6/2021']],
+    [
+      'Las SSTS de fecha 12 de mayo de 2020, 99/2020 (ECLI:ES:TS:2020:1234) dicen X.',
+      ['ECLI:ES:TS:2020:1234'],
+      ['SSTS de fecha 12 de mayo de 2020', '99/2020'],
+    ],
+  ]) {
+    const r = citasSinRespaldo(t, declarados)
+    assert.deepEqual(r.map((c) => c.cita), esperadas, t)
+    assert.ok(r.every((c) => !('juntoA' in c)), t)
+  }
+})
+
+test('salen en rojo: la sede, el órgano o el tipo no son los del identificador', () => {
+  const rojo = [
+    // La sección entre el órgano y la sede no esconde la sede.
+    ['La sentencia de la Audiencia Provincial (Sección 15.ª) de Barcelona 120/2021 (ECLI:ES:APM:2021:4455) dice X.', 'ECLI:ES:APM:2021:4455'],
+    // «la Audiencia de Barcelona» delante de la cita es una Audiencia Provincial.
+    ['La Audiencia de Barcelona, en sentencia 120/2021 (ECLI:ES:TS:2021:4455) dice X.', 'ECLI:ES:TS:2021:4455'],
+    ['La Audiencia, en sentencia 120/2021 (ECLI:ES:TS:2021:4455) dice X.', 'ECLI:ES:TS:2021:4455'],
+    // Y dentro de la cita, con su lugar.
+    ['La sentencia de la Audiencia de Barcelona 120/2021 (ECLI:ES:TS:2021:4455) dice X.', 'ECLI:ES:TS:2021:4455'],
+    ['La sentencia de la Audiencia de Barcelona 120/2021 (ECLI:ES:APM:2021:4455) dice X.', 'ECLI:ES:APM:2021:4455'],
+    ['La SJP de 3 de marzo de 2021 (ROJ: SJPI B 1234/2021) dice X.', 'ROJ: SJPI B 1234/2021'],
+    // «Tribunal de Justicia» a secas es el de la Unión.
+    ['La sentencia del Tribunal de Justicia de 3 de marzo de 2021 (ECLI:ES:TS:2021:5) dice X.', 'ECLI:ES:TS:2021:5'],
+    // «sentencia constitucional» es del Tribunal Constitucional.
+    ['La sentencia constitucional 190/2021 (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234'],
+  ]
+  for (const [t, d] of rojo) assert.ok(soloRojo(t, d), t)
+  // Con el identificador que sí corresponde, ámbar: el rojo viene de la discrepancia.
+  const ambar = [
+    ['La sentencia de la Audiencia Provincial (Sección 15.ª) de Barcelona 120/2021 (ECLI:ES:APB:2021:4455) dice X.', 'ECLI:ES:APB:2021:4455'],
+    ['La Audiencia de Barcelona, en sentencia 120/2021 (ECLI:ES:APB:2021:4455) dice X.', 'ECLI:ES:APB:2021:4455'],
+    ['La Audiencia, en sentencia 120/2021 (ECLI:ES:AN:2021:4455) dice X.', 'ECLI:ES:AN:2021:4455'],
+    ['La sentencia de la Audiencia de Barcelona 120/2021 (ECLI:ES:APB:2021:4455) dice X.', 'ECLI:ES:APB:2021:4455'],
+    ['La SJP de 3 de marzo de 2021 (ROJ: SJP B 1234/2021) dice X.', 'ROJ: SJP B 1234/2021'],
+    ['La sentencia del Tribunal de Justicia de 3 de marzo de 2021 (ECLI:EU:C:2021:5) dice X.', 'ECLI:EU:C:2021:5'],
+    ['La sentencia constitucional 190/2021 (ECLI:ES:TC:2021:1234) dice X.', 'ECLI:ES:TC:2021:1234'],
+  ]
+  for (const [t, d] of ambar) assert.equal(citasSinRespaldo(t, [d])[0]?.juntoA, d, t)
+  // «audiencia» sin lugar dentro de la cita es una vista, no un órgano.
+  assert.equal(
+    citasSinRespaldo('La sentencia de la audiencia de 3 de mayo de 2021 (ECLI:ES:TS:2021:5) dice X.', ['ECLI:ES:TS:2021:5'])[0]?.juntoA,
+    'ECLI:ES:TS:2021:5',
+  )
+})
+
+test('salen en ámbar: lo que cabe en el hueco entre la cita y su identificador', () => {
+  const ambar = [
+    // Un recurso en el hueco: su año no es el de la sentencia.
+    ['La STS de 12 de mayo de 2020 (rec. 4567/2019) (ECLI:ES:TS:2020:1234) dice X.', 'ECLI:ES:TS:2020:1234', 'STS de 12 de mayo de 2020'],
+    ['La STS 99/2021 (rec. 5/2019); ECLI:ES:TS:2021:1234 dice X.', 'ECLI:ES:TS:2021:1234', 'STS 99/2021'],
+    // Fecha y recurso juntos caben en el hueco (hasta 80 caracteres).
+    ['La STS 99/2021, de fecha 23 de septiembre de 2021 (recurso de casación núm. 4567/2019) (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234', 'STS 99/2021'],
+    // STJUE + asunto: las dos citas se miran contra el mismo ECLI.
+    ['La STJUE de 14 de marzo de 2013, asunto C-415/11 (ECLI:EU:C:2013:164), dice X.', 'ECLI:EU:C:2013:164', 'STJUE de 14 de marzo de 2013'],
+    ['La STJUE de 14 de marzo de 2013, asunto C-415/11 (ECLI:EU:C:2013:164), dice X.', 'ECLI:EU:C:2013:164', 'asunto C-415/11'],
+    // Fecha corta en el hueco.
+    ['La STS 99/2021 de 04/05/2021 (ECLI:ES:TS:2021:1234)', 'ECLI:ES:TS:2021:1234', 'STS 99/2021'],
+    // Juzgados: el «n.º 3» no es la sede, y «SJS» es el SJSO del ROJ.
+    ['La SJS n.º 3 de Madrid 5/2020 (ROJ: SJSO M 99/2020) dice X.', 'ROJ: SJSO M 99/2020', 'SJS n.º 3 de Madrid 5/2020'],
+    ['La SJPI 9/2021 (ECLI:ES:JPI:2021:9)', 'ECLI:ES:JPI:2021:9', 'SJPI 9/2021'],
+    // El órgano en el hueco.
+    ['Según la sentencia 1234/2021 del Supremo (ECLI:ES:TS:2021:1234).', 'ECLI:ES:TS:2021:1234', 'sentencia 1234/2021'],
+    // Mayúsculas con tilde: «DEBÍAN» no contiene la sigla «AN».
+    ['LA SENTENCIA QUE DEBÍAN CUMPLIR 9/2021 (ECLI:ES:TS:2021:5) DICE X.', 'ECLI:ES:TS:2021:5', '9/2021'],
+    // Guion, raya o punto y coma en el hueco.
+    ['La STS 99/2021 - ECLI:ES:TS:2021:1234 dice X.', 'ECLI:ES:TS:2021:1234', 'STS 99/2021'],
+    ['La STS 99/2021 – (ECLI:ES:TS:2021:1234) dice X.', 'ECLI:ES:TS:2021:1234', 'STS 99/2021'],
+    ['La STS 99/2021; ECLI:ES:TS:2021:1234 dice X.', 'ECLI:ES:TS:2021:1234', 'STS 99/2021'],
+    // Sección y fecha sin año en el hueco.
+    ['La SAP de Barcelona, Sección 15.ª, 120/2021, de 3 de mayo (ECLI:ES:APB:2021:4455)', 'ECLI:ES:APB:2021:4455', 'SAP de Barcelona, Sección 15.ª, 120/2021'],
+  ]
+  for (const [t, d, cita] of ambar) {
+    const c = citasSinRespaldo(t, [d]).find((x) => x.cita.includes(cita))
+    assert.equal(c?.juntoA, d, `${t} → ${cita}`)
+  }
+  // Lo que hay en el hueco no tapa una discrepancia: con otro órgano, sede o año, rojo.
+  const rojo = [
+    ['La STS de 12 de mayo de 2020 (rec. 4567/2019) (ECLI:ES:AN:2020:1234) dice X.', 'ECLI:ES:AN:2020:1234'],
+    ['La STS 99/2021 de 04/05/2020 (ECLI:ES:TS:2021:1234)', 'ECLI:ES:TS:2021:1234'],
+    ['La SJS n.º 3 de Madrid 5/2020 (ROJ: SJSO B 99/2020) dice X.', 'ROJ: SJSO B 99/2020'],
+    ['La SJS n.º 3 de Madrid 5/2020 (ROJ: SJPI M 99/2020) dice X.', 'ROJ: SJPI M 99/2020'],
+    ['La SJPI 9/2021 (ECLI:ES:JSO:2021:9)', 'ECLI:ES:JSO:2021:9'],
+    ['Según la sentencia 1234/2021 del Supremo (ECLI:ES:AN:2021:1234).', 'ECLI:ES:AN:2021:1234'],
+    ['LA SENTENCIA DE LA AN 9/2021 (ECLI:ES:TS:2021:5) DICE X.', 'ECLI:ES:TS:2021:5'],
+    ['La STS 99/2021 - ECLI:ES:AN:2021:1234 dice X.', 'ECLI:ES:AN:2021:1234'],
+    ['La SAP de Barcelona, Sección 15.ª, 120/2021, de 3 de mayo (ECLI:ES:APM:2021:4455)', 'ECLI:ES:APM:2021:4455'],
+  ]
+  for (const [t, d] of rojo) assert.ok(soloRojo(t, d), t)
+  const tjue = citasSinRespaldo('La STJUE de 14 de marzo de 2013, asunto C-415/11 (ECLI:ES:TS:2013:164), dice X.', ['ECLI:ES:TS:2013:164'])
+  assert.equal(tjue.length, 2)
+  assert.ok(tjue.every((c) => !('juntoA' in c)))
+})
+
+test('las tablas de lugares y las de sedes dicen lo mismo', async () => {
+  // Las tablas no se exportan: se leen del código. Un código que esté en una
+  // tabla y no en la otra deja una sede sin comparar (o compara con una que no existe).
+  const { readFile } = await import('node:fs/promises')
+  const fuente = await readFile(new URL('../src/index.js', import.meta.url), 'utf8')
+  const tabla = (nombre) => {
+    const m = fuente.match(new RegExp(`const ${nombre} = (\\[[\\s\\S]*?\\n\\])`))
+    assert.ok(m, nombre)
+    return new Function(`return ${m[1]}`)()
+  }
+  const cadena = (nombre) => {
+    const m = fuente.match(new RegExp(`const ${nombre} =\\s*((?:'[^']*'\\s*\\+?\\s*)+)\\n`))
+    assert.ok(m, nombre)
+    return new Function(`return ${m[1]}`)().split('|')
+  }
+  const lista = (x) => (Array.isArray(x) ? x : [x])
+  const provincias = tabla('PROVINCIAS')
+  const comunidades = tabla('COMUNIDADES')
+  const sedesProvincia = new Set(cadena('SEDES_PROVINCIA'))
+  const sedesTsj = new Set(cadena('SEDES_TSJ'))
+  const apDeTabla = new Set(provincias.flatMap(([ap]) => lista(ap)))
+  const tsjDeTabla = new Set([...provincias.flatMap(([, tsj]) => lista(tsj)), ...comunidades.map(([tsj]) => tsj)])
+  assert.deepEqual([...apDeTabla].filter((c) => !sedesProvincia.has(c)), [], 'en PROVINCIAS y no en SEDES_PROVINCIA')
+  assert.deepEqual([...sedesProvincia].filter((c) => !apDeTabla.has(c)), [], 'en SEDES_PROVINCIA y no en PROVINCIAS')
+  assert.deepEqual([...tsjDeTabla].filter((c) => !sedesTsj.has(c)), [], 'en las tablas y no en SEDES_TSJ')
+  assert.deepEqual([...sedesTsj].filter((c) => !tsjDeTabla.has(c)), [], 'en SEDES_TSJ y no en las tablas')
+  // Un nombre repetido se pisaría en el mapa sin avisar.
+  const nombres = (filas) => filas.flatMap((f) => f[f.length - 1].split('|'))
+  const deProvincia = nombres(provincias)
+  const deComunidad = nombres(comunidades)
+  const repetidos = (xs) => xs.filter((x, i) => xs.indexOf(x) !== i)
+  assert.deepEqual(repetidos(deProvincia), [], 'nombre repetido en PROVINCIAS')
+  assert.deepEqual(repetidos(deComunidad), [], 'nombre repetido en COMUNIDADES')
+  assert.deepEqual(deComunidad.filter((n) => deProvincia.includes(n)), [], 'comunidad con nombre de provincia')
+  // Los nombres van como se buscan: sin tildes, sin mayúsculas y con espacios simples.
+  for (const n of [...deProvincia, ...deComunidad]) assert.match(n, /^[a-z]+(?: [a-z]+)*$/, n)
+})
+
+test('las formas nuevas de la ventana siguen siendo lineales', () => {
+  const adversos = [
+    `SAP ${'de Madrid (Sección 28.ª) '.repeat(4000)}`,
+    `STSJ ${'1 '.repeat(50000)}`,
+    `STS ${'1234567'.repeat(15000)}`,
+    `STS ${'de 2020 '.repeat(12000)}`,
+    `STS ${'de 2020/'.repeat(12000)}`,
+    `STS ${'de 2021 / '.repeat(12000)}`,
+    `STS ${'desde 2019 '.repeat(10000)}`,
+    `${'SAN '.repeat(30000)}`,
+    `${'La SAP de Madrid (Sección 28.ª) '.repeat(3000)}9/2021`,
+    `${'La Audiencia de del Supremo '.repeat(3500)} (ECLI:ES:TS:2020:1)`,
+    `${'STS 99/2021 - rec. 5/2019; de 04/05/2021 '.repeat(2500)}ECLI:ES:TS:2021:1234`,
+    `SAP${' \n'.repeat(50000)}`,
+  ]
+  for (const a of adversos) {
+    const t0 = performance.now()
+    citasSinRespaldo(a, ['ECLI:ES:TS:2020:1'])
+    assert.ok(performance.now() - t0 < 1500, `adverso de ${a.length} caracteres tarda demasiado: ${JSON.stringify(a.slice(0, 30))}`)
+  }
 })
 
 test('una cita seguida de muchos espacios no retrocede en tiempo cuadrático', () => {
