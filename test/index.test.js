@@ -800,6 +800,23 @@ test('tercer estado: un identificador junto a dos citas de número distinto las 
     'STS 1/2021, de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234). STS 1/2021, de 3 de junio de 2021 (ECLI:ES:TS:2021:1234).',  ]) {
     assert.ok(citasSinRespaldo(t, d).every((c) => !('juntoA' in c)), t)
   }
+  // La fecha corta es una fecha, no un número: «04/05/2021» es el 4 de mayo.
+  for (const t of [
+    'STS de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234). STS de 04/05/2021 (ECLI:ES:TS:2021:1234).',
+    'STS de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234). STS de 3/6/2021 (ECLI:ES:TS:2021:1234).',
+    'STS 1/2021, de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234). STS de 4/5/2021 (ECLI:ES:TS:2021:1234).',
+  ]) {
+    assert.ok(citasSinRespaldo(t, d).every((c) => !('juntoA' in c)), t)
+  }
+  for (const t of [
+    'STS de 03/05/2021 (ECLI:ES:TS:2021:1234). STS 99/2021 (ECLI:ES:TS:2021:1234).',
+    'STS de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234). STS de 03/05/2021 (ECLI:ES:TS:2021:1234).',
+    'STS de 3/5/21 (ECLI:ES:TS:2021:1234). STS 1/2021, de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234).',
+  ]) {
+    const r = citasSinRespaldo(t, d)
+    assert.equal(r.length, 2, t)
+    assert.ok(r.every((c) => c.juntoA === d[0]), t)
+  }
   // El mismo día con y sin año, o con un cero delante, es la misma fecha.
   for (const t of [
     'STS 1/2021, de 3 de mayo (ECLI:ES:TS:2021:1234). STS de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234).',
@@ -848,6 +865,26 @@ test('una cita seguida de muchos espacios no retrocede en tiempo cuadrático', (
       const ms = performance.now() - t0
       assert.ok(ms < 500, `${JSON.stringify(cita)} + ${JSON.stringify(relleno)}: ${ms.toFixed(0)} ms`)
     }
+  }
+})
+
+test('«núm.º» repetido no retrocede en tiempo exponencial y sigue leyéndose', () => {
+  // Leído también como «núm.» + «º», 24 repeticiones tardaban unos 4 s en 5000 caracteres.
+  for (const marca of ['núm.º ', 'núm.ª ', 'num.º ', 'núm.º']) {
+    for (const inicio of ['Tribunal Supremo ', 'sentencia ', 'STS ']) {
+      const t = (inicio + marca.repeat(24) + 'xyz; ').repeat(30)
+      const t0 = performance.now()
+      citasSinRespaldo(t, [])
+      const ms = performance.now() - t0
+      assert.ok(ms < 500, `${JSON.stringify(inicio + marca)}: ${ms.toFixed(0)} ms`)
+    }
+  }
+  for (const t of [
+    'La sentencia núm.º 5/2020 lo dice.',
+    'La sentencia del Tribunal Supremo núm. 5/2020 lo dice.',
+    'El Tribunal Supremo, en su sentencia núm.º 5/2020, lo dice.',
+  ]) {
+    assert.equal(citasSinRespaldo(t, []).length, 1, t)
   }
 })
 

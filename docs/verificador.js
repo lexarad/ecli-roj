@@ -232,8 +232,11 @@ const SALTO_SIMPLE = '\\n(?![ \\t\\r]*\\n)'
  * «núm.», «n.º», «N.ª», «4.ª» o «Sala 1.ª». El salto de línea suelto vale como
  * espacio solo dentro de una cita ya empezada (tras la abreviatura, «sentencia»
  * o «auto»): tras el nombre de un tribunal o un «Asunto:» de encabezado, corta.
+ * Las alternativas no se solapan: «núm.º» se lee solo letra a letra, porque si
+ * también pudiera leerse como «núm.» + «º», cada repetición duplicaría los
+ * caminos y una ventana que falla retrocedería en tiempo exponencial.
  */
-const CARACTER_LINEA = '(?:n[úu]m\\.|\\.(?=[ºª°])|[^\\n.;])'
+const CARACTER_LINEA = '(?:n[úu]m\\.(?![ºª°])|\\.(?=[ºª°])|[^\\n.;])'
 const CARACTER_CITA = `(?:${CARACTER_LINEA}|${SALTO_SIMPLE})`
 
 // Resto del token pegado al número: la cita se queda con todo («STS 1234/20212»
@@ -783,20 +786,29 @@ function nombradoCompatible({ opciones, sedes }, codigo) {
 
 const RE_NUMERO_BARRA = /(?<!\d)\d+\/\d+/
 const RE_DIA_MES = new RegExp(`(?<!\\d)(\\d{1,2})\\s+de\\s+(${MESES})\\b`, 'gi')
+const RE_FECHA_CORTA_CITA = /(?<!\d)(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(?:\d{4}|\d{2})(?!\d)/g
+const NOMBRES_MES = MESES.split('|')
 
 /**
  * Número («99/21») y días con su mes («3 mayo») de una cita, para ver si dos
  * citas nombran la misma resolución. Solo cuentan el número con barra y la
- * fecha larga: la sala, la sección o un ordinal sueltos no son ni una cosa ni
- * otra. El año de la fecha ya se ha comparado con el identificador.
+ * fecha, larga o corta («04/05/2021» es «4 mayo»): la sala, la sección o un
+ * ordinal sueltos no son ni una cosa ni otra. El año de la fecha ya se ha
+ * comparado con el identificador.
  */
 function referenciaDeCita(cita) {
+  const dias = []
+  // La fecha corta sale antes que el número: «04/05/2021» no es la resolución 04/05.
+  const sinFechaCorta = cita.replace(RE_FECHA_CORTA_CITA, (_, dia, mes) => {
+    const nombre = NOMBRES_MES[Number(mes) - 1]
+    if (nombre) dias.push(`${Number(dia)} ${nombre}`)
+    return ' '
+  })
+  for (const m of cita.matchAll(RE_DIA_MES)) dias.push(`${Number(m[1])} ${m[2].toLowerCase()}`)
   // «99/21» y «99/2021» son la misma: las citas que se comparan ya tienen un año
   // compatible con el mismo identificador, así que basta con sus dos últimas cifras.
-  const limpia = cita.replace(/(\d)\.(?=\d{3})/g, '$1').replace(/\/\d\d(\d\d)(?!\d)/g, '/$1')
+  const limpia = sinFechaCorta.replace(/(\d)\.(?=\d{3})/g, '$1').replace(/\/\d\d(\d\d)(?!\d)/g, '/$1')
   const numero = limpia.match(RE_NUMERO_BARRA)
-  const dias = []
-  for (const m of cita.matchAll(RE_DIA_MES)) dias.push(`${Number(m[1])} ${m[2].toLowerCase()}`)
   return { numero: numero ? numero[0] : null, dias }
 }
 
