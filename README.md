@@ -99,11 +99,26 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
   en rojo:
   - la cita cuyo año (del número/año, de la fecha larga o corta, también la del hueco)
     no es el del ECLI o ROJ de detrás, y la que no nombra ningún año;
-  - la que nombra otro órgano: `STS`, `ATS` o «Tribunal Supremo» piden un ECLI o ROJ
-    del TS; `SAN`/`AAN` o «Audiencia Nacional», de la AN; `STC`/`ATC` o «Tribunal
-    Constitucional», del TC; `STSJ` o «Tribunal Superior de Justicia», de un TSJ;
-    `SAP` o «Audiencia Provincial», de una AP; el TJUE o un «asunto C-», `ECLI:EU:C`;
-    un «asunto T-», `ECLI:EU:T`;
+  - la que nombra otro órgano: `STS`, `ATS`, «TS» o «Tribunal Supremo» piden un ECLI
+    o ROJ del TS; `SAN`/`AAN`, «AN» o «Audiencia Nacional», de la AN; `STC`/`ATC`,
+    «TC» o «Tribunal Constitucional», del TC; `STSJ` o «Tribunal Superior de
+    Justicia», de un TSJ; `SAP` o «Audiencia Provincial», de una AP; el TJUE o un
+    «asunto C-», `ECLI:EU:C`; un «asunto T-», `ECLI:EU:T`. «El alto tribunal» admite
+    el TS, el TC, el TJUE o el TEDH, no otro. La abreviatura con la que empieza la
+    cita cuenta también en minúsculas («la sts 99/2021»); dentro de la cita, solo en
+    mayúsculas («San Sebastián» no es una SAN). «AN» y «AP» cuentan también justo
+    delante de la cita («la AN, en sentencia 9/2021»);
+  - la que nombra otra sede: la provincia de una AP o un juzgado (`SAP Madrid`, «AP
+    de A Coruña») o la comunidad de un TSJ (`STSJ de Euskadi`) tienen que ser la sede
+    del ECLI o ROJ (`APM`, `APC`, `TSJPV`). El mapa cubre las 50 provincias, Ceuta y
+    Melilla, y las 17 comunidades, con los nombres cooficiales y antiguos («Girona» y
+    «Gerona», «Illes Balears» e «Islas Baleares») y la capital cuando la AP se nombra
+    también por ella («Oviedo», «San Sebastián»). Un TSJ con varias sedes se compara
+    por comunidad («STSJ de Andalucía (Sevilla)» es `TSJAND`). La sección de la AP de
+    Cádiz en Ceuta publica como `APCE` y la de Málaga en Melilla como `APML`, así que
+    «Cádiz» admite las dos; los asuntos de Ceuta y Melilla en el TSJ son del de
+    Andalucía. Si el identificador no lleva sede, o la cita nombra un lugar que no
+    está en el mapa, no hay nada que comparar;
   - la que nombra otro tipo: un auto (`ATS`, `AATS`, «auto»…) pide un ECLI acabado en
     «A» o el ROJ de un auto, y una sentencia, lo contrario. Un ECLI de la UE no dice
     el tipo;
@@ -111,7 +126,8 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
   - los elementos de una lista, la que está separada por dos saltos de línea y un ECLI
     o ROJ mal formado.
 
-  Si la cita no nombra órgano ni tipo, basta el año. El año de un asunto del TJUE
+  En resumen, el ámbar compara el año, el órgano, la sede y el tipo, cada uno cuando
+  la cita lo nombra y se reconoce. Si la cita no nombra órgano ni tipo, basta el año. El año de un asunto del TJUE
   («C-415/11», también con guion duro) es el de su entrada: ante un `ECLI:EU:` puede
   ser anterior al del ECLI, nunca posterior.
 - **Abreviaturas** con lugar, «núm.» o «n.º» por medio: `SAP Barcelona núm. 55/2018`;

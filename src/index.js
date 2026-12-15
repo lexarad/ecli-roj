@@ -445,15 +445,16 @@ function analizarCitas(texto, identificadoresDeclarados = []) {
     const hueco = s.slice(c.fin, siguiente.indice)
     if (hueco.length > MAX_HUECO_JUNTO || !RE_HUECO_JUNTO.test(hueco) || RE_DOBLE_SALTO.test(hueco)) continue
     // El ámbar no tapa una contradicción comprobable: el año de la cita (y de
-    // la fecha del hueco) tiene que ser el del identificador, y el órgano y el
-    // tipo que nombre la cita, los suyos. Sin año, rojo.
+    // la fecha del hueco) tiene que ser el del identificador, y el órgano, su
+    // sede y el tipo que nombre la cita, los suyos. Sin año, rojo.
     const id = datosDeIdentificador(siguiente.ids[0])
     const anios = aniosNombrados(c.cita + hueco)
+    const delante = s.slice(Math.max(0, c.indice - MAX_DELANTE), c.indice)
     if (
       id !== null &&
       anios.length > 0 &&
       anios.every((a) => anioCompatible(a, id)) &&
-      organosNombrados(c.cita).every((o) => organoCompatible(o, id.codigo)) &&
+      organosNombrados(c.cita, delante).every((o) => nombradoCompatible(o, id.codigo)) &&
       tiposNombrados(c.cita).every((t) => id.tipo === null || t === id.tipo)
     ) {
       c.juntoA = siguiente.ids[0]
@@ -540,8 +541,11 @@ function datosDeIdentificador(id) {
 }
 
 const ORGANOS_ABREVIATURA = ['TS', 'AN', 'TC', 'TSJ', ...ORGANOS_PROVINCIALES.split('|'), 'JS']
-// Mayúsculas exactas: «San Sebastián» no es una SAN.
+// Mayúsculas exactas dentro de la cita: «San Sebastián» no es una SAN. La
+// abreviatura con la que empieza la cita se detectó sin distinguir mayúsculas
+// («la sts 99/2021») y se lee igual.
 const RE_ABREVIATURA_EN_CITA = new RegExp(`\\b(?:${TRIBUNALES_ABREV})\\b`, 'g')
+const RE_ABREVIATURA_INICIAL = new RegExp(`^(?:${TRIBUNALES_ABREV})\\b`, 'i')
 
 /** Órgano y tipo de una abreviatura: «STS» → TS/S, «AATS» → TS/A, «AAP» → AP/A. */
 function organoDeAbreviatura(abreviatura) {
@@ -554,35 +558,192 @@ function organoDeAbreviatura(abreviatura) {
   return { organo, tipo }
 }
 
-/** Nombres de órgano en prosa; las siglas, solo en mayúsculas. */
+/**
+ * Nombres de órgano en prosa; las siglas, solo en mayúsculas (salvo si abren la
+ * cita: `RE_SIGLA_INICIAL`). «El alto tribunal» es el Supremo, el Constitucional
+ * o un tribunal europeo según quién escriba: descarta la AN, un TSJ, una AP o un
+ * juzgado, no elige entre aquellos.
+ */
+const ALTO_TRIBUNAL = ['TS', 'TC', 'EU:C', 'CE:ECHR']
 const ORGANOS_POR_NOMBRE = [
-  [/tribunal\s+supremo|\bel\s+supremo\b/i, 'TS'],
-  [/\bTS\b/, 'TS'],
-  [/tribunal\s+constitucional|\bel\s+constitucional\b/i, 'TC'],
-  [/\bTC\b/, 'TC'],
-  [/tribunal\s+superior\s+de\s+justicia/i, 'TSJ'],
-  [/\bTSJ\b/, 'TSJ'],
-  [/audiencia\s+provincial/i, 'AP'],
-  [/audiencia\s+nacional/i, 'AN'],
-  [/tribunal\s+de\s+justicia\s+de\s+la\s+uni[óo]n/i, 'EU:C'],
-  [/\bTJUE\b|\bTJCE\b/, 'EU:C'],
-  [/tribunal\s+general/i, 'EU:T'],
-  [/tribunal\s+europeo\s+de\s+derechos\s+humanos/i, 'CE:ECHR'],
-  [/\bTEDH\b/, 'CE:ECHR'],
+  [/tribunal\s+supremo|\bel\s+supremo\b/gi, ['TS']],
+  [/\bTS\b/g, ['TS']],
+  [/tribunal\s+constitucional|\bel\s+constitucional\b/gi, ['TC']],
+  [/\bTC\b/g, ['TC']],
+  [/tribunal\s+superior\s+de\s+justicia/gi, ['TSJ']],
+  [/\bTSJ\b/g, ['TSJ']],
+  [/audiencia\s+provincial/gi, ['AP']],
+  [/audiencia\s+nacional/gi, ['AN']],
+  [/tribunal\s+de\s+justicia\s+de\s+la\s+uni[óo]n/gi, ['EU:C']],
+  [/\bTJUE\b|\bTJCE\b/g, ['EU:C']],
+  [/tribunal\s+general/gi, ['EU:T']],
+  [/tribunal\s+europeo\s+de\s+derechos\s+humanos/gi, ['CE:ECHR']],
+  [/\bTEDH\b/g, ['CE:ECHR']],
+  [/\balto\s+tribunal\b/gi, ALTO_TRIBUNAL],
 ]
+const SIGLAS = { TS: ['TS'], TC: ['TC'], TSJ: ['TSJ'], TJUE: ['EU:C'], TJCE: ['EU:C'], TEDH: ['CE:ECHR'] }
+const RE_SIGLA_INICIAL = /^(?:TSJ|TS|TC|TJUE|TJCE|TEDH)\b/i
+/**
+ * Sigla justo delante de la cita, que empieza en «sentencia» o «auto»: «la AN,
+ * en sentencia 9/2021», «la AP de Madrid, en su sentencia 5/2020». Se mira en un
+ * tramo corto (`MAX_DELANTE`), nunca en el texto.
+ */
+const RE_ORGANO_DELANTE = /\b(AN|AP)\b([^\n\d,;.()]{0,30}),?\s+en\s+(?:su\s+)?$/
+const MAX_DELANTE = 45
 
-/** Órganos que nombra una cita (abreviatura, nombre o asunto del TJUE). */
-function organosNombrados(cita) {
-  const organos = new Set()
-  for (const m of cita.matchAll(RE_ABREVIATURA_EN_CITA)) organos.add(organoDeAbreviatura(m[0]).organo)
-  for (const [re, organo] of ORGANOS_POR_NOMBRE) if (re.test(cita)) organos.add(organo)
-  for (const m of cita.matchAll(RE_ASUNTO_ORGANO)) organos.add(`EU:${m[1].toUpperCase()}`)
-  return [...organos]
+/*
+ * Lugares que nombran la sede de una AP (y de un juzgado) o de un TSJ. Los
+ * códigos son los de `SEDES_PROVINCIA` y `SEDES_TSJ`, de la tabla oficial del
+ * coordinador ECLI. Cada provincia lleva su código de AP, su TSJ y sus nombres
+ * sin tildes ni mayúsculas (los cooficiales, los antiguos y la capital si la AP
+ * se nombra también por ella). La sección de la AP de Cádiz en Ceuta y la de
+ * Málaga en Melilla publican como `SAP CE` y `SAP ML`; los asuntos de Ceuta y
+ * Melilla en el TSJ salen como `STSJ AND` (TSJ de Andalucía, Ceuta y Melilla).
+ */
+const PROVINCIAS = [
+  ['VI', 'PV', 'alava|araba|araba alava|alava araba|vitoria|gasteiz|vitoria gasteiz'],
+  ['AB', 'CLM', 'albacete'],
+  ['A', 'CV', 'alicante|alacant'],
+  ['AL', 'AND', 'almeria'],
+  ['AV', 'CL', 'avila'],
+  ['BA', 'EXT', 'badajoz'],
+  ['IB', 'BAL', 'illes balears|islas baleares|baleares|balears|palma|palma de mallorca'],
+  ['B', 'CAT', 'barcelona'],
+  ['BU', 'CL', 'burgos'],
+  ['CC', 'EXT', 'caceres'],
+  [['CA', 'CE'], 'AND', 'cadiz'],
+  ['CS', 'CV', 'castellon|castello|castellon de la plana|castello de la plana'],
+  ['CR', 'CLM', 'ciudad real'],
+  ['CO', 'AND', 'cordoba'],
+  ['C', 'GAL', 'a coruna|la coruna|coruna'],
+  ['CU', 'CLM', 'cuenca'],
+  ['GI', 'CAT', 'girona|gerona'],
+  ['GR', 'AND', 'granada'],
+  ['GU', 'CLM', 'guadalajara'],
+  ['SS', 'PV', 'gipuzkoa|guipuzcoa|san sebastian|donostia|donostia san sebastian'],
+  ['H', 'AND', 'huelva'],
+  ['HU', 'AR', 'huesca'],
+  ['J', 'AND', 'jaen'],
+  ['LE', 'CL', 'leon'],
+  ['L', 'CAT', 'lleida|lerida'],
+  ['LO', 'LR', 'la rioja|rioja|logrono'],
+  ['LU', 'GAL', 'lugo'],
+  ['M', 'M', 'madrid|comunidad de madrid'],
+  [['MA', 'ML'], 'AND', 'malaga'],
+  ['MU', 'MU', 'murcia|region de murcia'],
+  ['NA', 'NA', 'navarra|nafarroa|comunidad foral de navarra|pamplona|iruna|iruna pamplona'],
+  ['OU', 'GAL', 'ourense|orense'],
+  ['O', 'AS', 'asturias|principado de asturias|oviedo'],
+  ['P', 'CL', 'palencia'],
+  ['GC', 'ICAN', 'las palmas|las palmas de gran canaria|gran canaria'],
+  ['PO', 'GAL', 'pontevedra'],
+  ['SA', 'CL', 'salamanca'],
+  ['TF', 'ICAN', 'santa cruz de tenerife|tenerife'],
+  ['S', 'CANT', 'cantabria|santander'],
+  ['SG', 'CL', 'segovia'],
+  ['SE', 'AND', 'sevilla'],
+  ['SO', 'CL', 'soria'],
+  ['T', 'CAT', 'tarragona'],
+  ['TE', 'AR', 'teruel'],
+  ['TO', 'CLM', 'toledo'],
+  ['V', 'CV', 'valencia'],
+  ['VA', 'CL', 'valladolid'],
+  ['BI', 'PV', 'bizkaia|vizcaya|bilbao'],
+  ['ZA', 'CL', 'zamora'],
+  ['Z', 'AR', 'zaragoza'],
+  ['CE', ['AND', 'CE'], 'ceuta'],
+  ['ML', ['AND', 'ML'], 'melilla'],
+]
+/** Comunidades que no son también el nombre de una provincia. */
+const COMUNIDADES = [
+  ['AND', 'andalucia'],
+  ['AR', 'aragon'],
+  ['ICAN', 'canarias|islas canarias'],
+  ['CL', 'castilla y leon|castilla leon'],
+  ['CLM', 'castilla la mancha'],
+  ['CAT', 'cataluna|catalunya'],
+  ['CV', 'comunidad valenciana|comunitat valenciana'],
+  ['EXT', 'extremadura'],
+  ['GAL', 'galicia'],
+  ['PV', 'pais vasco|euskadi'],
+]
+const comoLista = (x) => (Array.isArray(x) ? x : [x])
+const LUGARES_PROVINCIA = new Map()
+const LUGARES_TSJ = new Map()
+for (const [ap, tsj, nombres] of PROVINCIAS) {
+  for (const n of nombres.split('|')) {
+    LUGARES_PROVINCIA.set(n, comoLista(ap))
+    LUGARES_TSJ.set(n, comoLista(tsj))
+  }
+}
+for (const [tsj, nombres] of COMUNIDADES) for (const n of nombres.split('|')) LUGARES_TSJ.set(n, [tsj])
+const MAX_PALABRAS_LUGAR = 5
+// Tras el órgano: «de Madrid», «Madrid», «de Andalucía (Sevilla)»; corta en la
+// primera cifra, coma o punto.
+const MAX_TRAS_ORGANO = 50
+const RE_FIN_LUGAR = /[\d,;.\n]/
+
+/**
+ * Sedes que nombra el tramo que sigue a un órgano con sede: una lista de
+ * conjuntos de códigos, uno por lugar reconocido. Busca en una tabla, palabra a
+ * palabra y por el nombre más largo, sobre un tramo de `MAX_TRAS_ORGANO`
+ * caracteres: el coste no depende del número de lugares.
+ */
+function sedesTras(tramo, organo) {
+  const lugares = organo === 'TSJ' ? LUGARES_TSJ : ORGANOS_PROVINCIALES.split('|').includes(organo) ? LUGARES_PROVINCIA : null
+  if (!lugares) return []
+  let t = tramo.slice(0, MAX_TRAS_ORGANO)
+  const corte = t.search(RE_FIN_LUGAR)
+  if (corte >= 0) t = t.slice(0, corte)
+  const palabras = t
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean)
+  const sedes = []
+  for (let i = 0; i < palabras.length; i++) {
+    for (let n = Math.min(MAX_PALABRAS_LUGAR, palabras.length - i); n > 0; n--) {
+      const codigos = lugares.get(palabras.slice(i, i + n).join(' '))
+      if (codigos) {
+        sedes.push(codigos)
+        i += n - 1
+        break
+      }
+    }
+  }
+  return sedes
+}
+
+/**
+ * Órganos que nombra una cita (abreviatura, nombre, sigla o asunto del TJUE) y
+ * la sigla justo delante de ella. Cada uno con los códigos que admite y las
+ * sedes que nombra detrás.
+ */
+function organosNombrados(cita, delante = '') {
+  const nombrados = []
+  const anotar = (opciones, tras) => nombrados.push({ opciones, sedes: sedesTras(tras, opciones[0]) })
+  const inicial = cita.match(RE_ABREVIATURA_INICIAL)
+  if (inicial) anotar([organoDeAbreviatura(inicial[0].toUpperCase()).organo], cita.slice(inicial[0].length))
+  for (const m of cita.matchAll(RE_ABREVIATURA_EN_CITA)) {
+    anotar([organoDeAbreviatura(m[0]).organo], cita.slice(m.index + m[0].length))
+  }
+  const sigla = cita.match(RE_SIGLA_INICIAL)
+  if (sigla) anotar(SIGLAS[sigla[0].toUpperCase()], cita.slice(sigla[0].length))
+  for (const [re, opciones] of ORGANOS_POR_NOMBRE) {
+    for (const m of cita.matchAll(re)) anotar(opciones, cita.slice(m.index + m[0].length))
+  }
+  for (const m of cita.matchAll(RE_ASUNTO_ORGANO)) anotar([`EU:${m[1].toUpperCase()}`], '')
+  const previo = delante.match(RE_ORGANO_DELANTE)
+  if (previo) anotar([previo[1]], previo[2])
+  return nombrados
 }
 
 /** Tipos que nombra una cita: `A` (auto) o `S` (sentencia). */
 function tiposNombrados(cita) {
   const tipos = new Set()
+  const inicial = cita.match(RE_ABREVIATURA_INICIAL)
+  if (inicial) tipos.add(organoDeAbreviatura(inicial[0].toUpperCase()).tipo)
   for (const m of cita.matchAll(RE_ABREVIATURA_EN_CITA)) tipos.add(organoDeAbreviatura(m[0]).tipo)
   if (/\bautos?\b/i.test(cita)) tipos.add('A')
   if (/\bsentencias?\b/i.test(cita)) tipos.add('S')
@@ -598,6 +759,19 @@ function organoCompatible(organo, codigo) {
   if (!codigo.startsWith(organo)) return false
   const sede = codigo.slice(organo.length)
   return sede === '' || (organo === 'TSJ' ? SEDES_TSJ : SEDES_PROVINCIA).split('|').includes(sede)
+}
+
+/**
+ * ¿Lo que nombra la cita cabe en el identificador? Alguno de los órganos que
+ * admite, y cada sede que nombra, la del identificador. Sin sede en el
+ * identificador, o sin lugar reconocido en la cita, no hay nada que comparar.
+ */
+function nombradoCompatible({ opciones, sedes }, codigo) {
+  return opciones.some((organo) => {
+    if (!organoCompatible(organo, codigo)) return false
+    const sede = codigo.slice(organo.length)
+    return sede === '' || organo.includes(':') || sedes.every((codigos) => codigos.includes(sede))
+  })
 }
 
 /** Número o fecha de una cita, para ver si dos citas nombran la misma resolución. */
