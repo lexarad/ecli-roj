@@ -776,6 +776,22 @@ test('tercer estado: un identificador junto a dos citas de número distinto las 
   ]) {
     assert.ok(citasSinRespaldo(t, d).every((c) => !('juntoA' in c)), t)
   }
+  // Un número y una fecha no se contradicen; dos números o dos fechas distintos, sí.
+  for (const t of [
+    'STS 99/2021 (ECLI:ES:TS:2021:1234). STS de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234).',
+    'El Tribunal Supremo, en su sentencia 99/2021 (ECLI:ES:TS:2021:1234), y la STS de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234).',
+  ]) {
+    const r = citasSinRespaldo(t, d)
+    assert.equal(r.length, 2, t)
+    assert.ok(r.every((c) => c.juntoA === d[0]), t)
+  }
+  for (const t of [
+    'La STS de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234). La STS de 4 de mayo de 2021 (ECLI:ES:TS:2021:1234).',
+    'STS 99/2021 (ECLI:ES:TS:2021:1234). STS de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234). STS 98/2021 (ECLI:ES:TS:2021:1234).',
+    'STS de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234). STS 99/2021 (ECLI:ES:TS:2021:1234). STS de 4 de mayo de 2021 (ECLI:ES:TS:2021:1234).',
+  ]) {
+    assert.ok(citasSinRespaldo(t, d).every((c) => !('juntoA' in c)), t)
+  }
   // La sala o la sección no cambian el número; otro número o fecha, sí.
   const apm = 'ECLI:ES:APM:2021:5'
   for (const [t, id] of [
@@ -783,6 +799,8 @@ test('tercer estado: un identificador junto a dos citas de número distinto las 
     ['La STS de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234). La STS (Sala 1.ª) de 3 de mayo de 2021 (ECLI:ES:TS:2021:1234).', d[0]],
     [`La SAP Madrid 5/2021 (${apm}). La SAP Madrid (Sección 28) 5/2021 (${apm}).`, apm],
     [`La SAP Madrid 5/2021 (${apm}). La SAP Madrid (Secc. 28.ª) 5/2021 (${apm}).`, apm],
+    [`La SAP Madrid de 3 de mayo de 2021 (${apm}). La SAP Madrid (Sección 28) de 3 de mayo de 2021 (${apm}).`, apm],
+    [`La SAP Madrid de 3 de mayo de 2021 (${apm}). La SAP Madrid (28.ª) de 3 de mayo de 2021 (${apm}).`, apm],
   ]) {
     const r = citasSinRespaldo(t, [id])
     assert.equal(r.length, 2, t)

@@ -461,8 +461,9 @@ function analizarCitas(texto, identificadoresDeclarados = []) {
       c.juntoA = siguiente.ids[0]
     }
   }
-  // Un mismo identificador no puede ser de dos resoluciones con número distinto:
-  // una de las dos lo lleva pegado por error, y no se sabe cuál.
+  // Un mismo identificador no puede ser de dos resoluciones con número distinto, ni
+  // con fecha distinta: una de las dos lo lleva pegado por error, y no se sabe
+  // cuál. Un número y una fecha no se contradicen: la misma resolución tiene los dos.
   const porIdentificador = new Map()
   for (const c of citas) {
     if (!c.juntoA) continue
@@ -471,7 +472,9 @@ function analizarCitas(texto, identificadoresDeclarados = []) {
     porIdentificador.get(clave).push(c)
   }
   for (const grupo of porIdentificador.values()) {
-    if (new Set(grupo.map((c) => numeroDeCita(c.cita))).size > 1) {
+    const referencias = grupo.map((c) => referenciaDeCita(c.cita))
+    const distintos = (campo) => new Set(referencias.map((r) => r[campo]).filter((v) => v !== null)).size > 1
+    if (distintos('numero') || distintos('fecha')) {
       for (const c of grupo) delete c.juntoA
     }
   }
@@ -775,18 +778,26 @@ function nombradoCompatible({ opciones, sedes }, codigo) {
   })
 }
 
-/** Número o fecha de una cita, para ver si dos citas nombran la misma resolución. */
-function numeroDeCita(cita) {
+const RE_NUMERO_BARRA = /(?<!\d)\d+\/\d+/
+const RE_NUMERO_BARRA_TODOS = new RegExp(RE_NUMERO_BARRA.source, 'g')
+const RE_PIEZA_FECHA = new RegExp(`\\d+|${MESES}`, 'gi')
+
+/**
+ * Número («99/21») y fecha («3 mayo 2021») de una cita, cada uno `null` si no
+ * lo lleva, para ver si dos citas nombran la misma resolución.
+ */
+function referenciaDeCita(cita) {
   // «99/21» y «99/2021» son la misma: las citas que se comparan ya tienen un año
   // compatible con el mismo identificador, así que basta con sus dos últimas cifras.
-  const piezas = cita
+  const limpia = cita
     .replace(/(\d)\.(?=\d{3})/g, '$1')
     .replace(/\/\d\d(\d\d)(?!\d)/g, '/$1')
     // La sala o la sección no son parte del número: «Sala 1.ª», «Sección 28».
     .replace(/\b(?:sala|secci[oó]n)\s+\d+/gi, ' ')
     .replace(/\d+\.?[ºª°]/g, ' ')
-    .match(new RegExp(`\\d+|${MESES}`, 'gi'))
-  return (piezas ?? []).join(' ').toLowerCase()
+  const numero = limpia.match(RE_NUMERO_BARRA)
+  const fecha = limpia.replace(RE_NUMERO_BARRA_TODOS, ' ').match(RE_PIEZA_FECHA)
+  return { numero: numero ? numero[0] : null, fecha: fecha ? fecha.join(' ').toLowerCase() : null }
 }
 
 function analizarCitasSueltas(texto, identificadoresDeclarados) {
