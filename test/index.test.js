@@ -129,6 +129,17 @@ test('ecliDesdeRoj deriva el ECLI cuando es derivable', () => {
   assert.equal(ecliDesdeRoj('Ley 39/2015'), null)
 })
 
+test('un juzgado sin sede no tiene ECLI derivable y su ECLI no lo respalda', () => {
+  // No consta un ECLI de juzgado sin código de sede: se trata igual que AP y TSJ.
+  for (const roj of ['SJPI 1/2020', 'AJPI 3/2020', 'SJM 5/2019', 'SJSO 7/2021', 'STSJ 5/2020']) {
+    assert.equal(ecliDesdeRoj(roj), null, roj)
+  }
+  assert.equal(ecliDesdeRoj('SJPI M 1/2020'), 'ECLI:ES:JPIM:2020:1')
+  assert.equal(citasSinRespaldo('Véase la SJPI 1/2020.', ['ECLI:ES:JPI:2020:1']).length, 1)
+  // Declarado tal cual, el ROJ sin sede sí se respalda a sí mismo.
+  assert.deepEqual(citasSinRespaldo('Véase la SJPI 1/2020.', ['SJPI 1/2020']), [])
+})
+
 test('declarar el ECLI respalda la cita por ROJ, y al revés', () => {
   assert.deepEqual(citasSinRespaldo('Así lo dice la STSJ CAT 1234/2020.', ['ECLI:ES:TSJCAT:2020:1234']), [])
   assert.deepEqual(citasSinRespaldo('Véase ECLI:ES:APM:2020:1234.', ['ROJ: SAP M 1234/2020']), [])
@@ -262,6 +273,51 @@ test('una cita sin identificador declarado se marca', () => {
 test('un identificador declarado con forma inválida no respalda nada', () => {
   const texto = 'Como recuerda la STS 1234/2021, el plazo es de tres meses.'
   assert.equal(citasSinRespaldo(texto, ['sentencia del Supremo de 2021']).length, 1)
+})
+
+// ── Una cita sin respaldo no se esconde dentro de otra respaldada ────────────
+
+test('una cita sin respaldo no se esconde tras un identificador declarado', () => {
+  const declarados = ['ECLI:ES:TS:2021:1234']
+  for (const [texto, escondida] of [
+    ['El Tribunal Supremo (ECLI:ES:TS:2021:1234) y la sentencia 99/2020 lo dicen.', /99\/2020/],
+    ['El Tribunal Supremo (ECLI:ES:TS:2021:1234), y la sentencia de 12 de mayo de 2020 lo dicen.', /12 de mayo de 2020/],
+    ['El TS (ECLI:ES:TS:2021:1234) y el auto 55/2019 lo dicen.', /55\/2019/],
+    ['El Tribunal Supremo (STS 1234/2021) y la sentencia 99/2020 lo dicen.', /99\/2020/],
+  ]) {
+    const sin = citasSinRespaldo(texto, declarados.concat('STS 1234/2021'))
+    assert.ok(sin.length >= 1, texto)
+    assert.ok(sin.some((h) => escondida.test(h.cita)), texto)
+    assert.ok(sin.every((h) => !/ECLI:|STS 1234/.test(h.cita)), texto)
+  }
+  // Contraprueba: la cita del tribunal con su ECLI declarado sigue respaldada.
+  assert.deepEqual(citasSinRespaldo('El Tribunal Supremo (ECLI:ES:TS:2021:1234) lo dice.', declarados), [])
+  assert.deepEqual(citasSinRespaldo('El TS, en la STS 1234/2021, lo dice.', ['STS 1234/2021']), [])
+})
+
+test('una fecha junto a un identificador declarado: qué se marca', () => {
+  const declarados = ['ECLI:ES:TS:2020:1234']
+  // La fecha detrás del identificador no abre otra cita: la resolución es la del ECLI.
+  assert.deepEqual(
+    citasSinRespaldo('La sentencia del Tribunal Supremo (ECLI:ES:TS:2020:1234) de 12 de mayo de 2020 lo dice.', declarados),
+    [],
+  )
+  // La fecha delante es una cita propia y, como en la 1.0, se marca: nada en el
+  // texto ata esa fecha al ECLI que viene después. Ante la duda, marcar de más.
+  const delante = citasSinRespaldo('La STS de 12 de mayo de 2020 (ECLI:ES:TS:2020:1234) lo dice.', declarados)
+  assert.deepEqual(delante.map((h) => h.cita), ['STS de 12 de mayo de 2020'])
+})
+
+test('lo que queda al quitar los identificadores declarados no puede nombrar otra resolución', () => {
+  // La ventana de 25 caracteres de una abreviatura puede abarcar un ECLI.
+  const texto = 'Véase la STS (ECLI:ES:TS:2021:1234) 99/2020.'
+  assert.equal(detectarCitas(texto).length, 1)
+  assert.equal(citasSinRespaldo(texto, ['ECLI:ES:TS:2021:1234']).length, 1)
+})
+
+test('un número de resolución largo sigue detectándose', () => {
+  assert.ok(citaJurisprudencia('el Tribunal Supremo, en su sentencia 1234567/2020, dijo'))
+  assert.ok(citaJurisprudencia('el Tribunal Supremo, en su sentencia 123456789/2020, dijo'))
 })
 
 test('un texto sin citas no produce hallazgos', () => {

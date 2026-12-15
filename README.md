@@ -52,7 +52,7 @@ parseEcli('ECLI:ES:TS:2021:1234')
 | `esEcli(id)` · `esRoj(id)` · `esIdentificadorValido(id)` | ¿Tiene forma válida? |
 | `parseEcli(id)` → `{ pais, tribunal, anio, numero }` | Descompone un ECLI, o `null`. |
 | `parseRoj(id)` → `{ tribunal, numero, anio, sede }` | Descompone un ROJ, o `null`. `sede` es `null` si no la lleva. |
-| `ecliDesdeRoj(id)` | ECLI que corresponde a un ROJ (`STSJ CAT 1234/2020` → `ECLI:ES:TSJCAT:2020:1234`), o `null`. |
+| `ecliDesdeRoj(id)` | ECLI que corresponde a un ROJ (`STSJ CAT 1234/2020` → `ECLI:ES:TSJCAT:2020:1234`), o `null`; también `null` si el ROJ es de un TSJ, una Audiencia Provincial o un juzgado y no lleva sede. |
 | `claveResolucion(id)` | Clave común de un ECLI y su ROJ, para saber si son la misma resolución. |
 | `identificadoresEnTexto(texto)` | Los ECLI y ROJ completos que aparecen en un texto. |
 | `normalizarIdentificador(id)` | Colapsa `ROJ: STS 1234/2021` y `sts 1234/2021`. |
@@ -72,7 +72,16 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
   o `Ley 39/2015` no son ROJ.
 - **Respaldo**: una cita queda respaldada si su identificador es **el mismo** que uno
   declarado (tras normalizar), también entre un ROJ y su ECLI. `…:1234` no respalda
-  a `…:12345`, ni `STS 1234/2021` a `STS 1234/20212`.
+  a `…:12345`, ni `STS 1234/2021` a `STS 1234/20212`. Respaldo significa solo eso:
+  que el identificador coincide con uno que declaras comprobado; no que la
+  resolución exista ni que diga lo que el texto le atribuye.
+- **Una cita no se esconde tras otra**: la búsqueda de una cita en prosa no salta
+  por encima de un ECLI o un ROJ. En «el Tribunal Supremo (ECLI:…) y la sentencia
+  99/2020» hay dos citas, y la segunda sigue sin respaldo aunque el ECLI esté
+  declarado. Si una cita, quitados sus identificadores, aún nombra un número/año o
+  una fecha, tampoco queda respaldada. Una fecha escrita **delante** del
+  identificador («STS de 12 de mayo de 2020 (ECLI:…)») cuenta como cita propia y se
+  marca: nada en el texto la ata a ese ECLI.
 - **Abreviaturas** con lugar o «núm.» por medio: `SAP Barcelona núm. 55/2018`.
 - **Nombres desarrollados y coloquiales**: «el Tribunal Supremo…», «el Constitucional…»,
   «el TC…», «el alto tribunal…».
@@ -113,6 +122,13 @@ este paquete te obliga a dar.
   (`STS 1234/20212`, `ECLI:ES:TS:2021:1234-B`) en lugar de su prefijo válido, y
   esas citas quedan sin respaldo. Un ECLI mal escrito (`ECLI:ES:TS:21:1234`) también
   cuenta ya como cita sin respaldo.
+- Una cita en prosa ya no abarca un ECLI o un ROJ que vaya por medio: `detectarCitas`
+  devuelve dos citas donde antes devolvía una, y la que no tiene identificador
+  propio queda sin respaldo.
+- `ecliDesdeRoj` devuelve `null` para un juzgado sin sede (`SJPI 1/2020`), como ya
+  hacía con la Audiencia Provincial y el TSJ: no consta un ECLI de juzgado sin
+  código de sede, así que `ECLI:ES:JPI:2020:1` ya no respalda a `SJPI 1/2020`
+  (declarar el ROJ tal cual sí lo respalda).
 
 ## Tests
 

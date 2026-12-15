@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ecli-roj — citas de jurisprudencia española para textos de IA</title>
 <meta name="description" content="Valida identificadores ECLI y ROJ y detecta cuándo un texto atribuye doctrina a una sentencia sin respaldo comprobable. Sin dependencias, ESM, Node 18+.">
@@ -140,13 +141,13 @@
           <button type="button" class="btn-mini" id="btn-limpiar">Limpiar</button>
         </div>
       </div>
-      <textarea id="borrador-texto" class="verif-input" rows="4" spellcheck="false"></textarea>
+      <textarea id="borrador-texto" class="verif-input" rows="4" maxlength="100000" spellcheck="false"></textarea>
     </div>
     <div class="verif-field">
       <div class="verif-label-row">
         <label for="borrador-declarados">Identificadores ya comprobados (opcional, separados por comas)</label>
       </div>
-      <input id="borrador-declarados" class="verif-input mono" type="text" spellcheck="false">
+      <input id="borrador-declarados" class="verif-input mono" type="text" maxlength="20000" spellcheck="false">
     </div>
     <p class="verif-note">Evaluación 100 % en tu navegador: cero llamadas de red y cero datos enviados a ningún servidor.</p>
     <p class="verif-note">Comprueba la forma de cada identificador y si respalda la cita; no comprueba que la resolución exista. Eso se contrasta en el CENDOJ.</p>

@@ -138,15 +138,16 @@ export function parseRoj(id) {
 
 /**
  * ECLI que corresponde a un ROJ, o `null` si no es derivable (ROJ inválido, o
- * Audiencia Provincial / TSJ sin sede). `STSJ CAT 1234/2020` →
- * `ECLI:ES:TSJCAT:2020:1234`; los autos añaden «A»: `AAN 199/2015` →
- * `ECLI:ES:AN:2015:199A`.
+ * un órgano que necesita sede y no la lleva: TSJ, Audiencia Provincial o
+ * juzgado). `STSJ CAT 1234/2020` → `ECLI:ES:TSJCAT:2020:1234`; los autos
+ * añaden «A»: `AAN 199/2015` → `ECLI:ES:AN:2015:199A`.
  */
 export function ecliDesdeRoj(id) {
   const r = parseRoj(id)
   if (!r) return null
   const organo = r.tribunal.slice(1)
-  if ((organo === 'AP' || organo === 'TSJ') && !r.sede) return null
+  // Solo TS, AN y TC tienen ECLI sin sede; no consta un ECLI de juzgado sin ella.
+  if (!r.sede && !ORGANOS_SIN_SEDE.split('|').includes(organo)) return null
   const sufijo = r.tribunal.startsWith('A') ? 'A' : ''
   return `ECLI:ES:${organo}${r.sede ?? ''}:${r.anio}:${r.numero}${sufijo}`
 }
@@ -220,10 +221,25 @@ const TRIBUNAL_NOMBRE =
 /** Sustantivo que anuncia una resolución concreta. */
 const RESOL_NOUN = 'sentencia|auto|resoluci[óo]n|fallo|asunto'
 
-/** Identificador específico: número/año, fecha corta, o fecha larga en castellano. */
+/**
+ * Identificador específico: número/año, fecha corta, o fecha larga en castellano.
+ * El número va hasta 7 cifras: cabe cualquier número de resolución real y una
+ * tira larga de dígitos no hace que la búsqueda se vuelva cuadrática.
+ */
 const ID_ESPECIFICO =
-  `\\d+\\s*[/-]\\s*\\d{2,4}|\\d{1,2}\\s*[/.-]\\s*\\d{1,2}\\s*[/.-]\\s*\\d{2,4}|` +
+  `\\d{1,7}\\s*[/-]\\s*\\d{2,4}|\\d{1,2}\\s*[/.-]\\s*\\d{1,2}\\s*[/.-]\\s*\\d{2,4}|` +
   `\\d{1,2}\\s+de\\s+(?:${MESES})\\s+de\\s+\\d{4}|(?:${MESES})\\s+de\\s+\\d{4}`
+
+const RE_ID_ESPECIFICO = new RegExp(ID_ESPECIFICO, 'i')
+
+/**
+ * Ventana de prosa entre el nombre de un tribunal o de una resolución y su
+ * identificador. No salta por encima de un ECLI ni de un ROJ: si lo hiciera,
+ * «el Tribunal Supremo (ECLI:…) y la sentencia 99/2020» sería una sola cita y
+ * la sentencia 99/2020 quedaría respaldada por el ECLI de otra resolución.
+ */
+const CORTE_IDENTIFICADOR = `(?<![A-Z0-9])(?:ECLI:|ROJ:|(?:${FUENTE_TIPO_SEDE_ROJ})\\s+\\d)`
+const ventana = (max) => `(?:(?!${CORTE_IDENTIFICADOR})[^\\n.;]){0,${max}}?`
 
 const FUENTE_CITA = [
   // El ECLI se toma entero, también si está mal escrito («…:1234-B»).
@@ -233,14 +249,14 @@ const FUENTE_CITA = [
   `\\b(?:${TRIBUNALES_ABREV})\\b[^\\n]{0,25}?\\d+\\/\\d{2,4}${COLA_TOKEN}`,
   // Nombre desarrollado + identificador. Admite solo el año: un tribunal
   // nombrado junto a un año ya es una atribución concreta.
-  `(?:${TRIBUNAL_NOMBRE})[^\\n.;]{0,90}?(?:${ID_ESPECIFICO}|de\\s+\\d{4})`,
+  `(?:${TRIBUNAL_NOMBRE})${ventana(90)}(?:${ID_ESPECIFICO}|de\\s+\\d{4})`,
   // «sentencia … núm. N/AAAA» (el punto de «núm.» no cabe en la ventana genérica).
-  '(?:sentencia|auto)\\b[^\\n.;]{0,45}?(?:n[úu]m\\.?|n[ºo]\\.?)\\s*\\d+\\/\\d{2,4}',
+  `(?:sentencia|auto)\\b${ventana(45)}(?:n[úu]m\\.?|n[ºo]\\.?)\\s*\\d+\\/\\d{2,4}`,
   // Sustantivo de resolución + identificador específico, sin tribunal.
   // Aquí el año suelto NO basta: «la sentencia de divorcio de 2019» es el caso
   // del propio usuario, no una cita de doctrina.
-  `(?:${RESOL_NOUN})\\b[^\\n.;]{0,30}?(?:${ID_ESPECIFICO})`,
-  `(?:sentencia|auto|tribunal\\s+supremo|audiencia\\s+provincial|${TRIBUNALES_ABREV})\\b[^\\n.;]{0,45}?\\b\\d{1,2}\\s+de\\s+(?:${MESES})\\s+de\\s+\\d{4}`,
+  `(?:${RESOL_NOUN})\\b${ventana(30)}(?:${ID_ESPECIFICO})`,
+  `(?:sentencia|auto|tribunal\\s+supremo|audiencia\\s+provincial|${TRIBUNALES_ABREV})\\b${ventana(45)}\\b\\d{1,2}\\s+de\\s+(?:${MESES})\\s+de\\s+\\d{4}`,
   // Asunto del TJUE, con o sin la «C-».
   'asunto\\s+(?:C[-‑]\\s*)?\\d+\\/\\d+',
   // Repertorios Aranzadi.
@@ -281,7 +297,9 @@ export function detectarCitas(texto) {
  * derivable: «ROJ: STS 1234/2021» respalda a «STS 1234/2021» y a
  * «ECLI:ES:TS:2021:1234», pero «…:1234» no respalda a «…:12345». Una cita sin
  * identificador («el Tribunal Constitucional, en su sentencia 190/2020») nunca
- * queda respaldada. Los declarados con forma inválida se ignoran.
+ * queda respaldada. Tampoco la que, quitados sus identificadores, sigue
+ * nombrando un número/año o una fecha: ese resto puede ser otra resolución.
+ * Los declarados con forma inválida se ignoran.
  *
  * @param {string} texto Texto redactado (el cuerpo real, no lo que el modelo diga de sí mismo).
  * @param {string[]} identificadoresDeclarados ECLIs o ROJs que sí se han comprobado.
@@ -294,7 +312,11 @@ export function citasSinRespaldo(texto, identificadoresDeclarados = []) {
 
   return detectarCitas(texto).filter((hallazgo) => {
     const ids = identificadoresEnTexto(hallazgo.cita)
-    return ids.length === 0 || !ids.every((id) => declarados.has(claveResolucion(id)))
+    if (ids.length === 0 || !ids.every((id) => declarados.has(claveResolucion(id)))) return true
+    const resto = hallazgo.cita.replace(RE_IDENTIFICADOR_EN_TEXTO, (id) =>
+      esIdentificadorValido(id) ? ' ' : id,
+    )
+    return RE_ID_ESPECIFICO.test(resto)
   })
 }
 // ═══ FIN SINCRONIZADO CON src/index.js ═══
@@ -308,6 +330,10 @@ export const URL_ECLI_EU =
   'https://e-justice.europa.eu/topics/legislation-and-case-law/european-case-law-identifier-ecli-search-engine_es'
 
 const ESPERA_REDIBUJO_MS = 300
+
+/** Caracteres que se analizan como mucho de cada campo; el HTML pone el mismo `maxlength`. */
+export const MAX_TEXTO = 100000
+export const MAX_DECLARADOS = 20000
 
 /** Aclaración que acompaña a todo resultado de forma. */
 export const AVISO_FORMA = 'Solo la forma: no comprueba que la resolución exista.'
@@ -344,6 +370,17 @@ function paisEcli(id) {
 }
 
 /**
+ * Quita la puntuación de cierre del final. Con un bucle y no con
+ * `/[.,;:)\]]+$/`, que tarda un tiempo cuadrático ante una tira larga de esos
+ * signos que no termina en ellos.
+ */
+function quitarCierreFinal(s) {
+  let fin = s.length
+  while (fin > 0 && '.,;:)]'.includes(s[fin - 1])) fin--
+  return s.slice(0, fin)
+}
+
+/**
  * Extrae y valida todos los identificadores ECLI y ROJ presentes en el texto
  * o declarados en el campo opcional, desduplicados por su forma normalizada.
  */
@@ -352,7 +389,7 @@ export function extraerIdentificadores(texto, declaradosRaw = '') {
   const mapa = new Map()
 
   function registrar(bruto, origen) {
-    const limpio = String(bruto ?? '').trim().replace(/[.,;:)\]]+$/, '')
+    const limpio = quitarCierreFinal(String(bruto ?? '').trim())
     if (!limpio) return
     const clave = normalizarIdentificador(limpio)
     if (!clave) return
@@ -518,7 +555,18 @@ export function montarVerificador(
   }
 
   function renderizar() {
-    const resultado = analizarBorrador(campoTexto.value, campoDeclarados.value)
+    // El `maxlength` del HTML ya lo limita; esto cubre un pegado que no lo respete.
+    const texto = String(campoTexto.value ?? '')
+    const declaradosRaw = String(campoDeclarados.value ?? '')
+    const avisos = []
+    if (texto.length > MAX_TEXTO) avisos.push(`Texto recortado a ${MAX_TEXTO} caracteres.`)
+    if (declaradosRaw.length > MAX_DECLARADOS) {
+      avisos.push(`Identificadores recortados a ${MAX_DECLARADOS} caracteres.`)
+    }
+    const resultado = analizarBorrador(
+      texto.slice(0, MAX_TEXTO),
+      declaradosRaw.slice(0, MAX_DECLARADOS),
+    )
 
     resumenEl.className =
       resultado.totalSinRespaldo > 0
@@ -538,6 +586,7 @@ export function montarVerificador(
         resultado.totalCitas === 1 ? 'cita detectada' : 'citas detectadas'
       } · ${resultado.totalSinRespaldo} sin respaldo verificable.`
     }
+    if (avisos.length > 0) resumenEl.textContent += ` ${avisos.join(' ')}`
 
     const nodosCitas = []
     if (resultado.citas.length === 0) {

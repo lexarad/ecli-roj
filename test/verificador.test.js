@@ -295,6 +295,80 @@ test('el verde de un identificador exige que esté declarado y respalde una cita
   assert.ok(todosLosTextos(porId('STS 99/2020')).some((t) => /no comprueba que la resolución exista/.test(t)))
 })
 
+test('la página no dice «Todas cuentan con respaldo» si una cita va escondida tras un ECLI', () => {
+  const { ids, reloj } = montarFalso()
+  ids['borrador-texto'].value = 'El Tribunal Supremo (ECLI:ES:TS:2021:1234) y la sentencia 99/2020 lo dicen.'
+  ids['borrador-declarados'].value = 'ECLI:ES:TS:2021:1234'
+  ids['borrador-texto'].disparar('input')
+  reloj.avanzar()
+  assert.equal(ids['verificador-resumen'].textContent, '2 citas detectadas · 1 sin respaldo verificable.')
+})
+
+test('una tira larga de puntuación en los declarados se analiza en tiempo lineal', () => {
+  // Con /[.,;:)\]]+$/ esta entrada tardaba más de 30 s a 200 000 caracteres.
+  const n = 200000
+  const adverso = '.:)'.repeat(Math.ceil(n / 3)).slice(0, n - 1) + 'x'
+  const t0 = performance.now()
+  const res = web.analizarBorrador('', adverso)
+  const ms = performance.now() - t0
+  assert.equal(res.identificadores.length, 1)
+  assert.equal(res.identificadores[0].valido, false)
+  assert.ok(ms < 1000, `analizarBorrador tardó ${ms.toFixed(0)} ms`)
+})
+
+test('los campos tienen tope de longitud y el verificador avisa si recorta', async () => {
+  const html = await readFile(new URL('../docs/index.html', import.meta.url), 'utf8')
+  const area = html.match(/<textarea[^>]*id="borrador-texto"[^>]*>/)?.[0] ?? ''
+  const campo = html.match(/<input[^>]*id="borrador-declarados"[^>]*>/)?.[0] ?? ''
+  assert.match(area, new RegExp(`maxlength="${web.MAX_TEXTO}"`))
+  assert.match(campo, new RegExp(`maxlength="${web.MAX_DECLARADOS}"`))
+  assert.equal(web.MAX_TEXTO, 100000)
+  assert.equal(web.MAX_DECLARADOS, 20000)
+
+  // Un pegado que se salte el maxlength: se analiza solo lo que cabe y se dice.
+  const { ids, reloj } = montarFalso()
+  ids['borrador-texto'].value = 'a'.repeat(web.MAX_TEXTO) + ' la STS 1/2020.'
+  ids['borrador-declarados'].value = 'STS 1/2020,' + ' '.repeat(web.MAX_DECLARADOS)
+  ids['borrador-texto'].disparar('input')
+  reloj.avanzar()
+  const resumen = ids['verificador-resumen'].textContent
+  assert.match(resumen, /^0 citas de jurisprudencia detectadas/)
+  assert.match(resumen, /Texto recortado a 100000 caracteres\./)
+  assert.match(resumen, /Identificadores recortados a 20000 caracteres\./)
+
+  ids['borrador-texto'].value = 'la STS 1/2020.'
+  ids['borrador-declarados'].value = 'STS 1/2020'
+  ids['borrador-texto'].disparar('input')
+  reloj.avanzar()
+  assert.doesNotMatch(ids['verificador-resumen'].textContent, /recortad/)
+})
+
+test('la página lleva una CSP estricta y nada que esa CSP bloquee', async () => {
+  const [html, js] = await Promise.all([
+    readFile(new URL('../docs/index.html', import.meta.url), 'utf8'),
+    readFile(new URL('../docs/verificador.js', import.meta.url), 'utf8'),
+  ])
+  const csp = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1]
+  assert.equal(
+    csp,
+    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'",
+  )
+  // Va antes que cualquier recurso para que se aplique a todos.
+  assert.ok(html.indexOf('Content-Security-Policy') < html.indexOf('<link'))
+  // Sin manejadores ni scripts en línea, sin atributos style y sin estilos desde JS.
+  assert.doesNotMatch(html, /\son[a-z]+\s*=/i)
+  assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)[^>]*>/i)
+  assert.doesNotMatch(html, /\sstyle\s*=/i)
+  assert.doesNotMatch(js, /\.style\b|setAttribute\(\s*['"]style/)
+  // Los únicos recursos externos: el favicon en data: y el script del mismo origen.
+  const recursos = [...html.matchAll(/\s(?:src|href)="([^"]+)"/g)].map((m) => m[1])
+  const cargados = recursos.filter((u) => !/^(https:|#)/.test(u))
+  assert.deepEqual(
+    cargados.map((u) => (u.startsWith('data:') ? 'data:' : u)),
+    ['data:', './verificador.js'],
+  )
+})
+
 // ── DOM mínimo de pruebas ────────────────────────────────────────────────────
 
 function crearNodoFalso(tag) {
