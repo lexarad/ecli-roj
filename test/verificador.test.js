@@ -181,6 +181,27 @@ test('el enlace europeo lleva al buscador ECLI de e-justice', () => {
   )
 })
 
+test('CASOS_DEMO y formatearInformeBorrador generan demostraciones e informes con aviso de alcance', () => {
+  const aluc = web.analizarBorrador(
+    web.CASOS_DEMO.alucinacion.texto,
+    web.CASOS_DEMO.alucinacion.declarados,
+  )
+  assert.equal(aluc.totalCitas, 2)
+  assert.equal(aluc.totalSinRespaldo, 2)
+
+  const resp = web.analizarBorrador(
+    web.CASOS_DEMO.respaldado.texto,
+    web.CASOS_DEMO.respaldado.declarados,
+  )
+  assert.equal(resp.totalSinRespaldo, 0)
+  assert.ok(resp.totalCitas >= 2)
+
+  const informe = web.formatearInformeBorrador(aluc)
+  assert.match(informe, /2 citas detectadas \(2 sin respaldo verificable\)/)
+  assert.match(informe, /no comprueba que la resoluci[óo]n exista/)
+  assert.match(informe, /https:\/\/zertidox\.com/)
+})
+
 test('accesibilidad: aria-live solo en el resumen y la página no depende de JavaScript para explicarse', async () => {
   const html = await readFile(new URL('../docs/index.html', import.meta.url), 'utf8')
   const resumen = html.match(/<div[^>]*id="verificador-resumen"[^>]*>/)?.[0] ?? ''

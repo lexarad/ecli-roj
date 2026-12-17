@@ -67,7 +67,7 @@
   .verif-field{margin-bottom:14px}
   .verif-label-row{display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:6px}
   .verif-field label{display:block; font-size:.88rem; font-weight:600; color:var(--tinta)}
-  .verif-tools{display:flex; gap:8px}
+  .verif-tools{display:flex; flex-wrap:wrap; gap:6px}
   .btn-mini{background:transparent; color:var(--navy); border:1px solid var(--linea); border-radius:6px;
             font:inherit; font-size:.8rem; font-weight:600; padding:4px 10px; min-height:32px; cursor:pointer}
   .btn-mini:hover{border-color:var(--navy)}
@@ -141,7 +141,10 @@
       <div class="verif-label-row">
         <label for="borrador-texto">Borrador jurídico</label>
         <div class="verif-tools">
-          <button type="button" class="btn-mini" id="btn-ejemplo">Ejemplo</button>
+          <button type="button" class="btn-mini" id="btn-ejemplo">Ejemplo mixto</button>
+          <button type="button" class="btn-mini" id="btn-alucinacion">Cita inventada</button>
+          <button type="button" class="btn-mini" id="btn-respaldado">Todo respaldado</button>
+          <button type="button" class="btn-mini" id="btn-copiar-informe">Copiar informe</button>
           <button type="button" class="btn-mini" id="btn-limpiar">Limpiar</button>
         </div>
       </div>

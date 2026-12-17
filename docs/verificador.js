@@ -1034,6 +1034,49 @@ export const EJEMPLO_BORRADOR =
 
 export const EJEMPLO_DECLARADOS = 'ROJ: STS 1234/2021, ECLI:ES:TS:2021:1234'
 
+export const CASOS_DEMO = {
+  alucinacion: {
+    texto:
+      'Ejemplo inventado, no es doctrina real. ' +
+      'Según reiterada doctrina del Tribunal Supremo, en su sentencia 814/2022, de 14 de noviembre, ' +
+      'y de la Audiencia Provincial de Madrid (Sección 28.ª) núm. 91/2023, la carga de la prueba recae en la entidad.',
+    declarados: '',
+  },
+  respaldado: {
+    texto:
+      'Ejemplo inventado, no es doctrina real. ' +
+      'Conforme al criterio fijado en ROJ: STS 1234/2021 (ECLI:ES:TS:2021:1234) y en STSJ CAT 450/2022, ' +
+      'el plazo de caducidad se computa desde la notificación fehaciente.',
+    declarados: 'ROJ: STS 1234/2021, ECLI:ES:TS:2021:1234, ECLI:ES:TSJCAT:2022:450',
+  },
+}
+
+export function formatearInformeBorrador(resultado) {
+  const lineas = [
+    `Informe de citas ecli-roj — ${resultado.totalCitas} ${resultado.totalCitas === 1 ? 'cita detectada' : 'citas detectadas'} (${resultado.totalSinRespaldo} sin respaldo verificable)`,
+  ]
+  for (const c of resultado.citas) {
+    const estado = c.respaldada
+      ? 'Respaldada'
+      : c.juntoA
+        ? `Junto a ${c.juntoA} (comprobar igualdad)`
+        : 'Sin respaldo verificable'
+    lineas.push(`- [${estado}] "${c.cita}" (pos. ${c.indice})`)
+  }
+  if (resultado.identificadores.length > 0) {
+    lineas.push('', 'Identificadores analizados:')
+    for (const i of resultado.identificadores) {
+      lineas.push(`- ${i.id}: ${describirDesglose(i)} (${describirOrigen(i)})`)
+    }
+  }
+  lineas.push(
+    '',
+    `Nota de alcance: ${AVISO_FORMA} Contrastar existencia en CENDOJ (${URL_CENDOJ}).`,
+    'Verificado en local con ecli-roj (https://lexarad.github.io/ecli-roj/) · Zertidox (https://zertidox.com)',
+  )
+  return lineas.join('\n')
+}
+
 /**
  * Separa la lista opcional de identificadores comprobados por comas, punto y
  * coma o saltos de línea. En esta lista no hay prosa: `STS 1234/2021` solo puede
@@ -1257,6 +1300,9 @@ export function montarVerificador(
   const listaCitasEl = doc.getElementById('verificador-citas')
   const listaIdsEl = doc.getElementById('verificador-ids')
   const btnEjemplo = doc.getElementById('btn-ejemplo')
+  const btnAlucinacion = doc.getElementById('btn-alucinacion')
+  const btnRespaldado = doc.getElementById('btn-respaldado')
+  const btnCopiarInforme = doc.getElementById('btn-copiar-informe')
   const btnLimpiar = doc.getElementById('btn-limpiar')
 
   if (!campoTexto || !campoDeclarados || !resumenEl || !listaCitasEl || !listaIdsEl) {
@@ -1434,6 +1480,38 @@ export function montarVerificador(
       campoTexto.value = EJEMPLO_BORRADOR
       campoDeclarados.value = EJEMPLO_DECLARADOS
       renderizarYa()
+    })
+  }
+  if (btnAlucinacion) {
+    btnAlucinacion.addEventListener('click', () => {
+      campoTexto.value = CASOS_DEMO.alucinacion.texto
+      campoDeclarados.value = CASOS_DEMO.alucinacion.declarados
+      renderizarYa()
+    })
+  }
+  if (btnRespaldado) {
+    btnRespaldado.addEventListener('click', () => {
+      campoTexto.value = CASOS_DEMO.respaldado.texto
+      campoDeclarados.value = CASOS_DEMO.respaldado.declarados
+      renderizarYa()
+    })
+  }
+  if (btnCopiarInforme) {
+    btnCopiarInforme.addEventListener('click', () => {
+      const resultado = renderizarYa()
+      const textoInforme = formatearInformeBorrador(resultado)
+      const clip = globalThis.navigator?.clipboard
+      if (!clip?.writeText) return
+      const rotuloOriginal = btnCopiarInforme.textContent
+      Promise.resolve(clip.writeText(textoInforme)).then(
+        () => {
+          btnCopiarInforme.textContent = 'Informe copiado'
+          programar(() => {
+            btnCopiarInforme.textContent = rotuloOriginal
+          }, 1800)
+        },
+        () => {},
+      )
     })
   }
   if (btnLimpiar) {
