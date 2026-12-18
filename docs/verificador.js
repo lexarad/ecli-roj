@@ -1564,7 +1564,7 @@ export function montarVerificador(
       const textoInforme = formatearInformeBorrador(resultado, {
         esEjemplo: String(campoTexto.value ?? '').includes(MARCA_EJEMPLO),
         avisos: avisosDelUltimoAnalisis,
-        caracteres: String(campoTexto.value ?? '').length,
+        caracteres: Math.min(String(campoTexto.value ?? '').length, MAX_TEXTO),
         fecha: hoy(),
       })
       if (!portapapeles?.writeText) {

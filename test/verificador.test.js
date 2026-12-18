@@ -359,6 +359,8 @@ test('copiar informe: marca el ejemplo, avisa si no se puede copiar y no deja el
   boton.disparar('click')
   await new Promise((r) => setImmediate(r))
   assert.match(copiados[3], /Análisis incompleto: Texto recortado/)
+  // Y el tamaño que declara es el del texto que de verdad se analizó, no el del campo.
+  assert.match(copiados[3], new RegExp(`\\nTexto analizado: ${web.MAX_TEXTO} caracteres\\n`))
   ctrl.desmontar()
   assert.equal(reloj.pendientes(), 0)
 
