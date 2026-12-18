@@ -1026,42 +1026,81 @@ export const ROTULO_JUNTO = 'Junto a un identificador declarado: comprueba que e
 /** Acompaña a todo resumen sin citas pendientes: el detector no lo ve todo. */
 export const AVISO_DETECTOR = 'Puede haber citas que el detector no reconoce.'
 
+/** Frase con la que empieza todo texto de ejemplo: el informe copiado la usa para avisar. */
+export const MARCA_EJEMPLO = 'Ejemplo inventado, no es doctrina real.'
+
 export const EJEMPLO_BORRADOR =
-  'Ejemplo inventado, no es doctrina real. ' +
+  `${MARCA_EJEMPLO} ` +
   'Como recuerda el Tribunal Supremo (ROJ: STS 1234/2021, ECLI:ES:TS:2021:1234), el plazo de ejercicio de la acción es de tres meses. ' +
   'Sin embargo, el Tribunal Constitucional, en su sentencia 190/2020, declaró que dicho cómputo no puede impedir ' +
   'el acceso efectivo a la jurisdicción cuando concurre causa no imputable a la parte.'
 
 export const EJEMPLO_DECLARADOS = 'ROJ: STS 1234/2021, ECLI:ES:TS:2021:1234'
 
+// Numeraciones fuera del rango real (ningún tribunal llega a 9.000 sentencias
+// ni a 99.999 resoluciones al año): un ejemplo no debe parecer una resolución que existe.
 export const CASOS_DEMO = {
   alucinacion: {
     texto:
-      'Ejemplo inventado, no es doctrina real. ' +
-      'Según reiterada doctrina del Tribunal Supremo, en su sentencia 814/2022, de 14 de noviembre, ' +
-      'y de la Audiencia Provincial de Madrid (Sección 28.ª) núm. 91/2023, la carga de la prueba recae en la entidad.',
+      `${MARCA_EJEMPLO} ` +
+      'Según reiterada doctrina del Tribunal Supremo, en su sentencia 9814/2022, de 14 de noviembre, ' +
+      'y de la Audiencia Provincial de Madrid (Sección 28.ª) núm. 9991/2023, la carga de la prueba recae en la entidad.',
     declarados: '',
   },
   respaldado: {
     texto:
-      'Ejemplo inventado, no es doctrina real. ' +
-      'Conforme al criterio fijado en ROJ: STS 1234/2021 (ECLI:ES:TS:2021:1234) y en STSJ CAT 450/2022, ' +
+      `${MARCA_EJEMPLO} ` +
+      'Conforme al criterio fijado en ROJ: STS 99999/2021 (ECLI:ES:TS:2021:99999) y en STSJ CAT 99999/2022, ' +
       'el plazo de caducidad se computa desde la notificación fehaciente.',
-    declarados: 'ROJ: STS 1234/2021, ECLI:ES:TS:2021:1234, ECLI:ES:TSJCAT:2022:450',
+    declarados: 'ROJ: STS 99999/2021, ECLI:ES:TS:2021:99999, ECLI:ES:TSJCAT:2022:99999',
   },
 }
 
-export function formatearInformeBorrador(resultado) {
-  const lineas = [
-    `Informe de citas ecli-roj — ${resultado.totalCitas} ${resultado.totalCitas === 1 ? 'cita detectada' : 'citas detectadas'} (${resultado.totalSinRespaldo} sin respaldo verificable)`,
-  ]
+/** Primera línea del informe cuando el texto analizado es uno de los ejemplos. */
+export const AVISO_INFORME_EJEMPLO =
+  'EJEMPLO INVENTADO: no es doctrina real ni un informe sobre un escrito real.'
+
+/** Qué significa «respaldada»: lo declara quien escribe, la herramienta no lo comprueba. */
+export const AVISO_RESPALDO =
+  '«Respaldada» quiere decir que la cita lleva un identificador que el autor declara haber comprobado; esta herramienta no lo comprueba.'
+
+function plural(n, uno, varios) {
+  return `${n} ${n === 1 ? uno : varios}`
+}
+
+/**
+ * Informe en texto plano para pegar en un correo o en una nota. Dice lo mismo
+ * que la pantalla y nada más: solo se mira la forma, el respaldo lo declara el
+ * autor y el informe lo genera su navegador, no Zertidox.
+ *
+ * @param {ReturnType<typeof analizarBorrador>} resultado
+ * @param {{ esEjemplo?: boolean, avisos?: string[] }} [opciones] `avisos`: recortes del texto analizado
+ */
+export function formatearInformeBorrador(resultado, { esEjemplo = false, avisos = [] } = {}) {
+  const respaldadas = resultado.citas.filter((c) => c.respaldada).length
+  const partes = [`${resultado.totalSinRespaldo} sin respaldo verificable`]
+  if (resultado.totalJunto > 0) {
+    partes.push(`${resultado.totalJunto} junto a un identificador declarado (sin contrastar)`)
+  }
+  partes.push(
+    `${plural(respaldadas, 'respaldada', 'respaldadas')} por identificadores que el autor declara comprobados`,
+  )
+
+  const lineas = []
+  if (esEjemplo) lineas.push(AVISO_INFORME_EJEMPLO, '')
+  lineas.push(
+    resultado.totalCitas === 0
+      ? 'Informe de citas ecli-roj — 0 citas de jurisprudencia detectadas'
+      : `Informe de citas ecli-roj — ${plural(resultado.totalCitas, 'cita detectada', 'citas detectadas')}: ${partes.join(', ')}`,
+  )
   for (const c of resultado.citas) {
     const estado = c.respaldada
-      ? 'Respaldada'
+      ? 'Respaldada por un identificador que el autor declara comprobado'
       : c.juntoA
-        ? `Junto a ${c.juntoA} (comprobar igualdad)`
+        ? `Junto a ${c.juntoA}: no cuenta como respaldada, hay que comprobar que es la misma resolución`
         : 'Sin respaldo verificable'
     lineas.push(`- [${estado}] "${c.cita}" (pos. ${c.indice})`)
+    if (c.motivo) lineas.push(`  ${c.motivo}`)
   }
   if (resultado.identificadores.length > 0) {
     lineas.push('', 'Identificadores analizados:')
@@ -1071,8 +1110,11 @@ export function formatearInformeBorrador(resultado) {
   }
   lineas.push(
     '',
-    `Nota de alcance: ${AVISO_FORMA} Contrastar existencia en CENDOJ (${URL_CENDOJ}).`,
-    'Verificado en local con ecli-roj (https://lexarad.github.io/ecli-roj/) · Zertidox (https://zertidox.com)',
+    `Nota de alcance: ${AVISO_FORMA} ${AVISO_RESPALDO} ${AVISO_DETECTOR} Contrastar cada resolución en CENDOJ (${URL_CENDOJ}).`,
+  )
+  if (avisos.length > 0) lineas.push(`Análisis incompleto: ${avisos.join(' ')}`)
+  lineas.push(
+    'Generado en el navegador del autor con ecli-roj (https://lexarad.github.io/ecli-roj/), herramienta de código abierto publicada por Zertidox (https://zertidox.com). Zertidox no ha revisado este texto ni este informe.',
   )
   return lineas.join('\n')
 }
@@ -1291,6 +1333,7 @@ export function montarVerificador(
     esperaMs = ESPERA_REDIBUJO_MS,
     programar = (fn, ms) => globalThis.setTimeout(fn, ms),
     cancelar = (id) => globalThis.clearTimeout(id),
+    portapapeles = globalThis.navigator?.clipboard,
   } = {},
 ) {
   if (!doc) return null
@@ -1314,6 +1357,7 @@ export function montarVerificador(
     campoDeclarados.value = EJEMPLO_DECLARADOS
   }
 
+  let avisosDelUltimoAnalisis = []
   function renderizar() {
     const texto = String(campoTexto.value ?? '')
     const declaradosRaw = String(campoDeclarados.value ?? '')
@@ -1359,6 +1403,7 @@ export function montarVerificador(
       if (resultado.totalSinRespaldo === 0) resumenEl.textContent += ` ${AVISO_DETECTOR}`
     }
     if (avisos.length > 0) resumenEl.textContent += ` ${avisos.join(' ')}`
+    avisosDelUltimoAnalisis = avisos
 
     const nodosCitas = []
     if (resultado.citas.length === 0) {
@@ -1496,22 +1541,34 @@ export function montarVerificador(
       renderizarYa()
     })
   }
+  let temporizadorRotulo = null
   if (btnCopiarInforme) {
+    const rotuloCopiar = btnCopiarInforme.textContent
+    const avisarEnBoton = (rotulo) => {
+      if (temporizadorRotulo !== null) cancelar(temporizadorRotulo)
+      btnCopiarInforme.textContent = rotulo
+      temporizadorRotulo = programar(() => {
+        temporizadorRotulo = null
+        btnCopiarInforme.textContent = rotuloCopiar
+      }, 1800)
+    }
     btnCopiarInforme.addEventListener('click', () => {
       const resultado = renderizarYa()
-      const textoInforme = formatearInformeBorrador(resultado)
-      const clip = globalThis.navigator?.clipboard
-      if (!clip?.writeText) return
-      const rotuloOriginal = btnCopiarInforme.textContent
-      Promise.resolve(clip.writeText(textoInforme)).then(
-        () => {
-          btnCopiarInforme.textContent = 'Informe copiado'
-          programar(() => {
-            btnCopiarInforme.textContent = rotuloOriginal
-          }, 1800)
-        },
-        () => {},
-      )
+      const textoInforme = formatearInformeBorrador(resultado, {
+        esEjemplo: String(campoTexto.value ?? '').includes(MARCA_EJEMPLO),
+        avisos: avisosDelUltimoAnalisis,
+      })
+      if (!portapapeles?.writeText) {
+        avisarEnBoton('No se pudo copiar')
+        return
+      }
+      // Promise.resolve().then: un writeText que lanza en vez de rechazar también avisa.
+      Promise.resolve()
+        .then(() => portapapeles.writeText(textoInforme))
+        .then(
+          () => avisarEnBoton('Informe copiado'),
+          () => avisarEnBoton('No se pudo copiar'),
+        )
     })
   }
   if (btnLimpiar) {
@@ -1524,7 +1581,16 @@ export function montarVerificador(
   }
 
   renderizar()
-  return { renderizar: renderizarYa, desmontar: cancelarPendiente }
+  return {
+    renderizar: renderizarYa,
+    desmontar() {
+      cancelarPendiente()
+      if (temporizadorRotulo !== null) {
+        cancelar(temporizadorRotulo)
+        temporizadorRotulo = null
+      }
+    },
+  }
 }
 
 if (typeof document !== 'undefined') {
