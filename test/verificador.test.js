@@ -71,20 +71,20 @@ test('analizarBorrador evalúa el ejemplo precargado diferenciando respaldo y de
   const sinRespaldo = res.citas.filter((c) => !c.respaldada)
   assert.equal(respaldadas.length, 2)
   assert.equal(sinRespaldo.length, 1)
-  assert.match(respaldadas[0].cita, /STS 1234\/2021/)
-  assert.equal(respaldadas[1].cita, 'ECLI:ES:TS:2021:1234')
-  assert.match(sinRespaldo[0].cita, /Tribunal Constitucional, en su sentencia 190\/2020/)
+  assert.match(respaldadas[0].cita, /STS 99999\/2021/)
+  assert.equal(respaldadas[1].cita, 'ECLI:ES:TS:2021:99999')
+  assert.match(sinRespaldo[0].cita, /Tribunal Constitucional, en su sentencia 9190\/2020/)
 
   const ecli = res.identificadores.find((x) => x.tipo === 'ECLI')
   const roj = res.identificadores.find((x) => x.tipo === 'ROJ')
   assert.ok(ecli)
-  assert.deepEqual(ecli.desglose, { pais: 'ES', tribunal: 'TS', anio: 2021, numero: '1234' })
+  assert.deepEqual(ecli.desglose, { pais: 'ES', tribunal: 'TS', anio: 2021, numero: '99999' })
   assert.deepEqual(
     ecli.enlaces.map((e) => e.url),
     [web.URL_CENDOJ, web.URL_ECLI_EU],
   )
   assert.ok(roj)
-  assert.deepEqual(roj.desglose, { tribunal: 'STS', numero: 1234, anio: 2021, sede: null })
+  assert.deepEqual(roj.desglose, { tribunal: 'STS', numero: 99999, anio: 2021, sede: null })
   // Los dos declarados respaldan una cita del texto: son los únicos que pueden ir en verde.
   assert.ok(ecli.respalda)
   assert.ok(roj.respalda)
@@ -207,14 +207,16 @@ test('los casos de ejemplo se presentan como inventados y dan el resultado que a
   assert.ok(resp.citas.every((c) => c.respaldada))
 })
 
-test('los casos de ejemplo nuevos usan numeraciones fuera del rango real', () => {
-  const textos = Object.values(web.CASOS_DEMO)
-    .map((c) => `${c.texto} ${c.declarados}`)
-    .join(' ')
+test('ningún ejemplo de la página usa una numeración que pueda existir', () => {
+  const textos = [
+    web.EJEMPLO_BORRADOR,
+    web.EJEMPLO_DECLARADOS,
+    ...Object.values(web.CASOS_DEMO).flatMap((c) => [c.texto, c.declarados]),
+  ].join(' ')
   const numeros = [...textos.matchAll(/(\d+)\/20\d\d|ECLI:ES:[A-Z]+:20\d\d:(\d+)/g)].map((m) =>
     Number(m[1] ?? m[2]),
   )
-  assert.ok(numeros.length >= 6)
+  assert.ok(numeros.length >= 12)
   for (const n of numeros) assert.ok(n >= 9000, `numeración que puede existir: ${n}`)
 })
 
@@ -224,7 +226,7 @@ test('el informe copiado no afirma más que la pantalla', () => {
     web.CASOS_DEMO.alucinacion.declarados,
   )
   const informe = web.formatearInformeBorrador(aluc)
-  assert.match(informe, /2 citas detectadas: 2 sin respaldo verificable, 0 respaldadas/)
+  assert.match(informe, /^Informe de citas ecli-roj\n2 citas detectadas · 2 sin respaldo verificable\.\n/)
   assert.match(informe, /no comprueba que la resolución exista/)
   assert.ok(informe.includes(web.AVISO_DETECTOR))
   assert.ok(informe.includes(web.AVISO_RESPALDO))
@@ -234,35 +236,91 @@ test('el informe copiado no afirma más que la pantalla', () => {
   // Sin la marca de ejemplo no se dice que lo sea.
   assert.ok(!informe.includes(web.AVISO_INFORME_EJEMPLO))
 
+  // El recuento es la frase de la pantalla, la misma en todos los casos: ninguna cifra nueva.
+  const casos = [
+    [web.CASOS_DEMO.respaldado.texto, web.CASOS_DEMO.respaldado.declarados],
+    [web.EJEMPLO_BORRADOR, web.EJEMPLO_DECLARADOS],
+    ['Lo dijo el Tribunal Supremo en su sentencia 123/2020 (ECLI:ES:TS:2020:456).', 'ECLI:ES:TS:2020:456'],
+    ['Véase ECLI:FR:CCASS:2020:C100123.', 'ECLI:FR:CCASS:2020:C100123'],
+    ['Sin citas.', ''],
+    ['', ''],
+  ]
+  for (const [texto, declarados] of casos) {
+    const res = web.analizarBorrador(texto, declarados)
+    const lineas = web.formatearInformeBorrador(res).split('\n')
+    assert.equal(lineas[1], web.resumirBorrador(res).texto, texto)
+    // Fuera de esa frase, de las citas y de los identificadores, el informe no lleva números.
+    const resto = lineas.filter((l, i) => i !== 1 && !l.startsWith('- ')).join('\n')
+    assert.doesNotMatch(resto.replace(/https?:\S+/g, ''), /\d/, texto)
+  }
+
   const resp = web.analizarBorrador(
     web.CASOS_DEMO.respaldado.texto,
     web.CASOS_DEMO.respaldado.declarados,
   )
   const informeResp = web.formatearInformeBorrador(resp, { esEjemplo: true })
   assert.equal(informeResp.split('\n')[0], web.AVISO_INFORME_EJEMPLO)
-  assert.match(informeResp, /3 citas detectadas: 0 sin respaldo verificable, 3 respaldadas por identificadores que el autor declara comprobados/)
+  assert.match(informeResp, /3 citas detectadas · Todas las detectadas cuentan con respaldo declarado\./)
   assert.doesNotMatch(informeResp, /\[Respaldada\]/)
-  assert.match(informeResp, /\[Respaldada por un identificador que el autor declara comprobado\]/)
+  assert.match(informeResp, /\[Respaldada por un identificador declarado como comprobado\]/)
 
-  // Las «junto a» se cuentan aparte y no como respaldadas.
+  // Una cita junto a un identificador no se cuenta como respaldada: el informe no da esa cifra.
   const junto = web.analizarBorrador(
     'Lo dijo el Tribunal Supremo en su sentencia 123/2020 (ECLI:ES:TS:2020:456).',
     'ECLI:ES:TS:2020:456',
   )
   assert.equal(junto.totalJunto, 1)
   const informeJunto = web.formatearInformeBorrador(junto)
-  assert.match(informeJunto, /1 junto a un identificador declarado \(sin contrastar\)/)
+  assert.match(informeJunto, /1 junto a un identificador declarado: comprueba que es la misma\./)
   assert.match(informeJunto, /no cuenta como respaldada/)
+  assert.doesNotMatch(informeJunto, /\d respaldadas?\b/)
 
-  // El motivo de «STS N/AAAA» y los recortes viajan con el informe.
+  // El motivo de «STS N/AAAA», los recortes, la fecha y el tamaño del texto viajan con el informe.
   const numero = web.analizarBorrador('Como declara la STS 123/2020, el plazo es de caducidad.', 'STS 123/2020')
   assert.ok(web.formatearInformeBorrador(numero).includes(web.MOTIVO_NUMERO))
-  const recortado = web.formatearInformeBorrador(numero, { avisos: ['Texto recortado a 100000 caracteres.'] })
-  assert.match(recortado, /Análisis incompleto: Texto recortado a 100000 caracteres\./)
+  const completo = web.formatearInformeBorrador(numero, {
+    avisos: ['Texto recortado a 100000 caracteres.'],
+    caracteres: 100020,
+    fecha: '18/12/2026',
+  })
+  assert.match(completo, /^Informe de citas ecli-roj · 18\/12\/2026\nTexto analizado: 100020 caracteres\n/)
+  assert.match(completo, /Análisis incompleto: Texto recortado a 100000 caracteres\./)
 
-  const vacio = web.formatearInformeBorrador(web.analizarBorrador('Sin citas.', ''))
-  assert.match(vacio, /0 citas de jurisprudencia detectadas/)
+  // Un campo vacío no se confunde con un borrador limpio.
+  const vacio = web.formatearInformeBorrador(web.analizarBorrador('', ''), { caracteres: 0 })
+  assert.match(vacio, /Texto analizado: 0 caracteres\n0 citas de jurisprudencia detectadas en el borrador\./)
   assert.ok(vacio.includes(web.AVISO_DETECTOR))
+
+  // Una cita partida en dos líneas ocupa una sola en el informe.
+  const partida = web.analizarBorrador('Véase la sentencia\n123/2020 del Tribunal Supremo.', '')
+  assert.equal(partida.totalCitas, 1)
+  assert.ok(partida.citas[0].cita.includes('\n'))
+  const lineasCita = web.formatearInformeBorrador(partida).split('\n').filter((l) => l.startsWith('- ['))
+  assert.equal(lineasCita.length, 1)
+  assert.match(lineasCita[0], /"[^"\n]*123\/2020[^"\n]*"/)
+})
+
+test('la pantalla y el informe comparten el recuento', () => {
+  const { ids, reloj } = montarFalso()
+  const casos = [
+    [web.EJEMPLO_BORRADOR, web.EJEMPLO_DECLARADOS, false],
+    [web.CASOS_DEMO.respaldado.texto, web.CASOS_DEMO.respaldado.declarados, true],
+    ['Lo dijo el Tribunal Supremo en su sentencia 123/2020 (ECLI:ES:TS:2020:456).', 'ECLI:ES:TS:2020:456', true],
+    ['Sin citas.', '', true],
+  ]
+  for (const [texto, declarados, conAviso] of casos) {
+    ids['borrador-texto'].value = texto
+    ids['borrador-declarados'].value = declarados
+    ids['borrador-texto'].disparar('input')
+    reloj.avanzar()
+    const resumen = web.resumirBorrador(web.analizarBorrador(texto, declarados))
+    assert.equal(resumen.sinPendientes, conAviso, texto)
+    assert.equal(
+      ids['verificador-resumen'].textContent,
+      conAviso ? `${resumen.texto} ${web.AVISO_DETECTOR}` : resumen.texto,
+      texto,
+    )
+  }
 })
 
 test('copiar informe: marca el ejemplo, avisa si no se puede copiar y no deja el rótulo atascado', async () => {
@@ -292,6 +350,9 @@ test('copiar informe: marca el ejemplo, avisa si no se puede copiar y no deja el
   await new Promise((r) => setImmediate(r))
   assert.ok(!copiados[2].includes(web.AVISO_INFORME_EJEMPLO))
   reloj.avanzar()
+
+  // El informe dice de cuándo es y cuánto texto se analizó.
+  assert.match(copiados[2], /^Informe de citas ecli-roj · 18\/12\/2026\nTexto analizado: 20 caracteres\n/)
 
   // El recorte del análisis se dice en el informe.
   ids['borrador-texto'].value = `Véase la STS 1/2020. ${'a'.repeat(web.MAX_TEXTO)}`
@@ -783,6 +844,7 @@ function montarFalso({ portapapeles } = {}) {
     programar: reloj.programar,
     cancelar: reloj.cancelar,
     portapapeles,
+    hoy: () => '18/12/2026',
   })
   assert.ok(ctrl)
   return { ids, creados, reloj, ctrl }

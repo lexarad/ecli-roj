@@ -1031,20 +1031,21 @@ export const MARCA_EJEMPLO = 'Ejemplo inventado, no es doctrina real.'
 
 export const EJEMPLO_BORRADOR =
   `${MARCA_EJEMPLO} ` +
-  'Como recuerda el Tribunal Supremo (ROJ: STS 1234/2021, ECLI:ES:TS:2021:1234), el plazo de ejercicio de la acción es de tres meses. ' +
-  'Sin embargo, el Tribunal Constitucional, en su sentencia 190/2020, declaró que dicho cómputo no puede impedir ' +
+  'Como recuerda el Tribunal Supremo (ROJ: STS 99999/2021, ECLI:ES:TS:2021:99999), el plazo de ejercicio de la acción es de tres meses. ' +
+  'Sin embargo, el Tribunal Constitucional, en su sentencia 9190/2020, declaró que dicho cómputo no puede impedir ' +
   'el acceso efectivo a la jurisdicción cuando concurre causa no imputable a la parte.'
 
-export const EJEMPLO_DECLARADOS = 'ROJ: STS 1234/2021, ECLI:ES:TS:2021:1234'
+export const EJEMPLO_DECLARADOS = 'ROJ: STS 99999/2021, ECLI:ES:TS:2021:99999'
 
-// Numeraciones fuera del rango real (ningún tribunal llega a 9.000 sentencias
-// ni a 99.999 resoluciones al año): un ejemplo no debe parecer una resolución que existe.
+// Numeraciones fuera del rango real, también en EJEMPLO_BORRADOR: ninguna sala ni sección dicta
+// 9.000 sentencias al año y ningún órgano llega al ROJ o al ECLI número 99.999. Un ejemplo no
+// debe atribuir doctrina inventada a una resolución que existe.
 export const CASOS_DEMO = {
   alucinacion: {
     texto:
       `${MARCA_EJEMPLO} ` +
       'Según reiterada doctrina del Tribunal Supremo, en su sentencia 9814/2022, de 14 de noviembre, ' +
-      'y de la Audiencia Provincial de Madrid (Sección 28.ª) núm. 9991/2023, la carga de la prueba recae en la entidad.',
+      'y de la Audiencia Provincial de Madrid (Sección 28.ª) núm. 99991/2023, la carga de la prueba recae en la entidad.',
     declarados: '',
   },
   respaldado: {
@@ -1060,52 +1061,77 @@ export const CASOS_DEMO = {
 export const AVISO_INFORME_EJEMPLO =
   'EJEMPLO INVENTADO: no es doctrina real ni un informe sobre un escrito real.'
 
-/** Qué significa «respaldada»: lo declara quien escribe, la herramienta no lo comprueba. */
+/** Qué significa «respaldada»: lo declara quien usa la herramienta, que no lo comprueba. */
 export const AVISO_RESPALDO =
-  '«Respaldada» quiere decir que la cita lleva un identificador que el autor declara haber comprobado; esta herramienta no lo comprueba.'
+  '«Respaldada» quiere decir que la cita lleva un identificador declarado como comprobado por quien usa la herramienta; la herramienta no lo comprueba.'
 
-function plural(n, uno, varios) {
-  return `${n} ${n === 1 ? uno : varios}`
+/**
+ * El recuento que se lee en la pantalla y en el informe copiado: una sola frase
+ * para los dos, así el informe no puede decir más que la pantalla.
+ * `sinPendientes`: no queda ninguna cita sin respaldo (la pantalla añade ahí AVISO_DETECTOR).
+ */
+export function resumirBorrador(resultado) {
+  const detectadas = `${resultado.totalCitas} ${
+    resultado.totalCitas === 1 ? 'cita detectada' : 'citas detectadas'
+  }`
+  if (resultado.totalCitas === 0) {
+    return { texto: '0 citas de jurisprudencia detectadas en el borrador.', sinPendientes: true }
+  }
+  if (resultado.totalSinRespaldo === 0 && resultado.totalJunto === 0) {
+    return {
+      texto: `${detectadas} · Todas las detectadas cuentan con respaldo declarado.`,
+      sinPendientes: true,
+    }
+  }
+  const partes = [detectadas]
+  if (resultado.totalSinRespaldo > 0) {
+    partes.push(`${resultado.totalSinRespaldo} sin respaldo verificable`)
+  }
+  if (resultado.totalJunto > 0) {
+    partes.push(
+      `${resultado.totalJunto} junto a un identificador declarado: comprueba que ${
+        resultado.totalJunto === 1 ? 'es la misma' : 'son las mismas'
+      }`,
+    )
+  }
+  return { texto: `${partes.join(' · ')}.`, sinPendientes: resultado.totalSinRespaldo === 0 }
 }
 
 /**
  * Informe en texto plano para pegar en un correo o en una nota. Dice lo mismo
- * que la pantalla y nada más: solo se mira la forma, el respaldo lo declara el
- * autor y el informe lo genera su navegador, no Zertidox.
+ * que la pantalla y nada más: solo se mira la forma, el respaldo lo declara
+ * quien usa la herramienta y el informe lo genera su navegador, no Zertidox.
  *
  * @param {ReturnType<typeof analizarBorrador>} resultado
- * @param {{ esEjemplo?: boolean, avisos?: string[] }} [opciones] `avisos`: recortes del texto analizado
+ * @param {{ esEjemplo?: boolean, avisos?: string[], caracteres?: number, fecha?: string }} [opciones]
+ *   `avisos`: recortes del texto analizado; `caracteres` y `fecha` dicen de qué texto y de cuándo es.
  */
-export function formatearInformeBorrador(resultado, { esEjemplo = false, avisos = [] } = {}) {
-  const respaldadas = resultado.citas.filter((c) => c.respaldada).length
-  const partes = [`${resultado.totalSinRespaldo} sin respaldo verificable`]
-  if (resultado.totalJunto > 0) {
-    partes.push(`${resultado.totalJunto} junto a un identificador declarado (sin contrastar)`)
-  }
-  partes.push(
-    `${plural(respaldadas, 'respaldada', 'respaldadas')} por identificadores que el autor declara comprobados`,
-  )
-
+export function formatearInformeBorrador(
+  resultado,
+  { esEjemplo = false, avisos = [], caracteres = null, fecha = '' } = {},
+) {
+  const enUnaLinea = (t) => String(t).replace(/\s+/g, ' ').trim()
   const lineas = []
   if (esEjemplo) lineas.push(AVISO_INFORME_EJEMPLO, '')
-  lineas.push(
-    resultado.totalCitas === 0
-      ? 'Informe de citas ecli-roj — 0 citas de jurisprudencia detectadas'
-      : `Informe de citas ecli-roj — ${plural(resultado.totalCitas, 'cita detectada', 'citas detectadas')}: ${partes.join(', ')}`,
-  )
+  lineas.push(`Informe de citas ecli-roj${fecha ? ` · ${fecha}` : ''}`)
+  if (caracteres !== null) {
+    lineas.push(`Texto analizado: ${caracteres} ${caracteres === 1 ? 'carácter' : 'caracteres'}`)
+  }
+  lineas.push(resumirBorrador(resultado).texto)
+  if (resultado.citas.length > 0) lineas.push('')
   for (const c of resultado.citas) {
     const estado = c.respaldada
-      ? 'Respaldada por un identificador que el autor declara comprobado'
+      ? 'Respaldada por un identificador declarado como comprobado'
       : c.juntoA
         ? `Junto a ${c.juntoA}: no cuenta como respaldada, hay que comprobar que es la misma resolución`
         : 'Sin respaldo verificable'
-    lineas.push(`- [${estado}] "${c.cita}" (pos. ${c.indice})`)
+    lineas.push(`- [${estado}] "${enUnaLinea(c.cita)}" (pos. ${c.indice})`)
     if (c.motivo) lineas.push(`  ${c.motivo}`)
   }
   if (resultado.identificadores.length > 0) {
     lineas.push('', 'Identificadores analizados:')
     for (const i of resultado.identificadores) {
-      lineas.push(`- ${i.id}: ${describirDesglose(i)} (${describirOrigen(i)})`)
+      lineas.push(`- ${enUnaLinea(i.id)}: ${describirDesglose(i)} (${describirOrigen(i)})`)
     }
   }
   lineas.push(
@@ -1114,7 +1140,7 @@ export function formatearInformeBorrador(resultado, { esEjemplo = false, avisos 
   )
   if (avisos.length > 0) lineas.push(`Análisis incompleto: ${avisos.join(' ')}`)
   lineas.push(
-    'Generado en el navegador del autor con ecli-roj (https://lexarad.github.io/ecli-roj/), herramienta de código abierto publicada por Zertidox (https://zertidox.com). Zertidox no ha revisado este texto ni este informe.',
+    'Generado en local, en el navegador de quien usa la herramienta, con ecli-roj (https://lexarad.github.io/ecli-roj/), de código abierto y publicada por Zertidox (https://zertidox.com). Zertidox no ha revisado este texto ni este informe.',
   )
   return lineas.join('\n')
 }
@@ -1334,6 +1360,7 @@ export function montarVerificador(
     programar = (fn, ms) => globalThis.setTimeout(fn, ms),
     cancelar = (id) => globalThis.clearTimeout(id),
     portapapeles = globalThis.navigator?.clipboard,
+    hoy = () => new Date().toLocaleDateString('es-ES'),
   } = {},
 ) {
   if (!doc) return null
@@ -1380,28 +1407,8 @@ export function montarVerificador(
             ? 'verif-summary ok'
             : 'verif-summary neutro'
 
-    const detectadas = `${resultado.totalCitas} ${
-      resultado.totalCitas === 1 ? 'cita detectada' : 'citas detectadas'
-    }`
-    if (resultado.totalCitas === 0) {
-      resumenEl.textContent = `0 citas de jurisprudencia detectadas en el borrador. ${AVISO_DETECTOR}`
-    } else if (resultado.totalSinRespaldo === 0 && resultado.totalJunto === 0) {
-      resumenEl.textContent = `${detectadas} · Todas las detectadas cuentan con respaldo declarado. ${AVISO_DETECTOR}`
-    } else {
-      const partes = [detectadas]
-      if (resultado.totalSinRespaldo > 0) {
-        partes.push(`${resultado.totalSinRespaldo} sin respaldo verificable`)
-      }
-      if (resultado.totalJunto > 0) {
-        partes.push(
-          `${resultado.totalJunto} junto a un identificador declarado: comprueba que ${
-            resultado.totalJunto === 1 ? 'es la misma' : 'son las mismas'
-          }`,
-        )
-      }
-      resumenEl.textContent = `${partes.join(' · ')}.`
-      if (resultado.totalSinRespaldo === 0) resumenEl.textContent += ` ${AVISO_DETECTOR}`
-    }
+    const resumen = resumirBorrador(resultado)
+    resumenEl.textContent = resumen.sinPendientes ? `${resumen.texto} ${AVISO_DETECTOR}` : resumen.texto
     if (avisos.length > 0) resumenEl.textContent += ` ${avisos.join(' ')}`
     avisosDelUltimoAnalisis = avisos
 
@@ -1557,6 +1564,8 @@ export function montarVerificador(
       const textoInforme = formatearInformeBorrador(resultado, {
         esEjemplo: String(campoTexto.value ?? '').includes(MARCA_EJEMPLO),
         avisos: avisosDelUltimoAnalisis,
+        caracteres: String(campoTexto.value ?? '').length,
+        fecha: hoy(),
       })
       if (!portapapeles?.writeText) {
         avisarEnBoton('No se pudo copiar')
