@@ -71,20 +71,20 @@ test('analizarBorrador evalúa el ejemplo precargado diferenciando respaldo y de
   const sinRespaldo = res.citas.filter((c) => !c.respaldada)
   assert.equal(respaldadas.length, 2)
   assert.equal(sinRespaldo.length, 1)
-  assert.match(respaldadas[0].cita, /STS 1234\/2021/)
-  assert.equal(respaldadas[1].cita, 'ECLI:ES:TS:2021:1234')
-  assert.match(sinRespaldo[0].cita, /Tribunal Constitucional, en su sentencia 190\/2020/)
+  assert.match(respaldadas[0].cita, /STS 99999\/2021/)
+  assert.equal(respaldadas[1].cita, 'ECLI:ES:TS:2021:99999')
+  assert.match(sinRespaldo[0].cita, /Tribunal Constitucional, en su sentencia 9190\/2020/)
 
   const ecli = res.identificadores.find((x) => x.tipo === 'ECLI')
   const roj = res.identificadores.find((x) => x.tipo === 'ROJ')
   assert.ok(ecli)
-  assert.deepEqual(ecli.desglose, { pais: 'ES', tribunal: 'TS', anio: 2021, numero: '1234' })
+  assert.deepEqual(ecli.desglose, { pais: 'ES', tribunal: 'TS', anio: 2021, numero: '99999' })
   assert.deepEqual(
     ecli.enlaces.map((e) => e.url),
     [web.URL_CENDOJ, web.URL_ECLI_EU],
   )
   assert.ok(roj)
-  assert.deepEqual(roj.desglose, { tribunal: 'STS', numero: 1234, anio: 2021, sede: null })
+  assert.deepEqual(roj.desglose, { tribunal: 'STS', numero: 99999, anio: 2021, sede: null })
   // Los dos declarados respaldan una cita del texto: son los únicos que pueden ir en verde.
   assert.ok(ecli.respalda)
   assert.ok(roj.respalda)
@@ -179,6 +179,200 @@ test('el enlace europeo lleva al buscador ECLI de e-justice', () => {
     web.URL_ECLI_EU,
     'https://e-justice.europa.eu/topics/legislation-and-case-law/european-case-law-identifier-ecli-search-engine_es',
   )
+})
+
+test('los casos de ejemplo se presentan como inventados y dan el resultado que anuncia su botón', () => {
+  for (const texto of [
+    web.EJEMPLO_BORRADOR,
+    web.CASOS_DEMO.alucinacion.texto,
+    web.CASOS_DEMO.respaldado.texto,
+  ]) {
+    assert.ok(texto.startsWith(web.MARCA_EJEMPLO), texto)
+  }
+
+  const aluc = web.analizarBorrador(
+    web.CASOS_DEMO.alucinacion.texto,
+    web.CASOS_DEMO.alucinacion.declarados,
+  )
+  assert.equal(aluc.totalCitas, 2)
+  assert.equal(aluc.totalSinRespaldo, 2)
+
+  const resp = web.analizarBorrador(
+    web.CASOS_DEMO.respaldado.texto,
+    web.CASOS_DEMO.respaldado.declarados,
+  )
+  assert.equal(resp.totalCitas, 3)
+  assert.equal(resp.totalSinRespaldo, 0)
+  assert.equal(resp.totalJunto, 0)
+  assert.ok(resp.citas.every((c) => c.respaldada))
+})
+
+test('ningún ejemplo de la página usa una numeración que pueda existir', () => {
+  const textos = [
+    web.EJEMPLO_BORRADOR,
+    web.EJEMPLO_DECLARADOS,
+    ...Object.values(web.CASOS_DEMO).flatMap((c) => [c.texto, c.declarados]),
+  ].join(' ')
+  const numeros = [...textos.matchAll(/(\d+)\/20\d\d|ECLI:ES:[A-Z]+:20\d\d:(\d+)/g)].map((m) =>
+    Number(m[1] ?? m[2]),
+  )
+  assert.ok(numeros.length >= 12)
+  for (const n of numeros) assert.ok(n >= 9000, `numeración que puede existir: ${n}`)
+})
+
+test('el informe copiado no afirma más que la pantalla', () => {
+  const aluc = web.analizarBorrador(
+    web.CASOS_DEMO.alucinacion.texto,
+    web.CASOS_DEMO.alucinacion.declarados,
+  )
+  const informe = web.formatearInformeBorrador(aluc)
+  assert.match(informe, /^Informe de citas ecli-roj\n2 citas detectadas · 2 sin respaldo verificable\.\n/)
+  assert.match(informe, /no comprueba que la resolución exista/)
+  assert.ok(informe.includes(web.AVISO_DETECTOR))
+  assert.ok(informe.includes(web.AVISO_RESPALDO))
+  // Zertidox publica la herramienta; no verifica nada y el informe no lo sugiere.
+  assert.doesNotMatch(informe, /verificad[oa]/i)
+  assert.match(informe, /Zertidox no ha revisado este texto ni este informe/)
+  // Sin la marca de ejemplo no se dice que lo sea.
+  assert.ok(!informe.includes(web.AVISO_INFORME_EJEMPLO))
+
+  // El recuento es la frase de la pantalla, la misma en todos los casos: ninguna cifra nueva.
+  const casos = [
+    [web.CASOS_DEMO.respaldado.texto, web.CASOS_DEMO.respaldado.declarados],
+    [web.EJEMPLO_BORRADOR, web.EJEMPLO_DECLARADOS],
+    ['Lo dijo el Tribunal Supremo en su sentencia 123/2020 (ECLI:ES:TS:2020:456).', 'ECLI:ES:TS:2020:456'],
+    ['Véase ECLI:FR:CCASS:2020:C100123.', 'ECLI:FR:CCASS:2020:C100123'],
+    ['Sin citas.', ''],
+    ['', ''],
+  ]
+  for (const [texto, declarados] of casos) {
+    const res = web.analizarBorrador(texto, declarados)
+    const lineas = web.formatearInformeBorrador(res).split('\n')
+    assert.equal(lineas[1], web.resumirBorrador(res).texto, texto)
+    // Fuera de esa frase, de las citas y de los identificadores, el informe no lleva números.
+    const resto = lineas.filter((l, i) => i !== 1 && !l.startsWith('- ')).join('\n')
+    assert.doesNotMatch(resto.replace(/https?:\S+/g, ''), /\d/, texto)
+  }
+
+  const resp = web.analizarBorrador(
+    web.CASOS_DEMO.respaldado.texto,
+    web.CASOS_DEMO.respaldado.declarados,
+  )
+  const informeResp = web.formatearInformeBorrador(resp, { esEjemplo: true })
+  assert.equal(informeResp.split('\n')[0], web.AVISO_INFORME_EJEMPLO)
+  assert.match(informeResp, /3 citas detectadas · Todas las detectadas cuentan con respaldo declarado\./)
+  assert.doesNotMatch(informeResp, /\[Respaldada\]/)
+  assert.match(informeResp, /\[Respaldada por un identificador declarado como comprobado\]/)
+
+  // Una cita junto a un identificador no se cuenta como respaldada: el informe no da esa cifra.
+  const junto = web.analizarBorrador(
+    'Lo dijo el Tribunal Supremo en su sentencia 123/2020 (ECLI:ES:TS:2020:456).',
+    'ECLI:ES:TS:2020:456',
+  )
+  assert.equal(junto.totalJunto, 1)
+  const informeJunto = web.formatearInformeBorrador(junto)
+  assert.match(informeJunto, /1 junto a un identificador declarado: comprueba que es la misma\./)
+  assert.match(informeJunto, /no cuenta como respaldada/)
+  assert.doesNotMatch(informeJunto, /\d respaldadas?\b/)
+
+  // El motivo de «STS N/AAAA», los recortes, la fecha y el tamaño del texto viajan con el informe.
+  const numero = web.analizarBorrador('Como declara la STS 123/2020, el plazo es de caducidad.', 'STS 123/2020')
+  assert.ok(web.formatearInformeBorrador(numero).includes(web.MOTIVO_NUMERO))
+  const completo = web.formatearInformeBorrador(numero, {
+    avisos: ['Texto recortado a 100000 caracteres.'],
+    caracteres: 100020,
+    fecha: '18/12/2026',
+  })
+  assert.match(completo, /^Informe de citas ecli-roj · 18\/12\/2026\nTexto analizado: 100020 caracteres\n/)
+  assert.match(completo, /Análisis incompleto: Texto recortado a 100000 caracteres\./)
+
+  // Un campo vacío no se confunde con un borrador limpio.
+  const vacio = web.formatearInformeBorrador(web.analizarBorrador('', ''), { caracteres: 0 })
+  assert.match(vacio, /Texto analizado: 0 caracteres\n0 citas de jurisprudencia detectadas en el borrador\./)
+  assert.ok(vacio.includes(web.AVISO_DETECTOR))
+
+  // Una cita partida en dos líneas ocupa una sola en el informe.
+  const partida = web.analizarBorrador('Véase la sentencia\n123/2020 del Tribunal Supremo.', '')
+  assert.equal(partida.totalCitas, 1)
+  assert.ok(partida.citas[0].cita.includes('\n'))
+  const lineasCita = web.formatearInformeBorrador(partida).split('\n').filter((l) => l.startsWith('- ['))
+  assert.equal(lineasCita.length, 1)
+  assert.match(lineasCita[0], /"[^"\n]*123\/2020[^"\n]*"/)
+})
+
+test('la pantalla y el informe comparten el recuento', () => {
+  const { ids, reloj } = montarFalso()
+  const casos = [
+    [web.EJEMPLO_BORRADOR, web.EJEMPLO_DECLARADOS, false],
+    [web.CASOS_DEMO.respaldado.texto, web.CASOS_DEMO.respaldado.declarados, true],
+    ['Lo dijo el Tribunal Supremo en su sentencia 123/2020 (ECLI:ES:TS:2020:456).', 'ECLI:ES:TS:2020:456', true],
+    ['Sin citas.', '', true],
+  ]
+  for (const [texto, declarados, conAviso] of casos) {
+    ids['borrador-texto'].value = texto
+    ids['borrador-declarados'].value = declarados
+    ids['borrador-texto'].disparar('input')
+    reloj.avanzar()
+    const resumen = web.resumirBorrador(web.analizarBorrador(texto, declarados))
+    assert.equal(resumen.sinPendientes, conAviso, texto)
+    assert.equal(
+      ids['verificador-resumen'].textContent,
+      conAviso ? `${resumen.texto} ${web.AVISO_DETECTOR}` : resumen.texto,
+      texto,
+    )
+  }
+})
+
+test('copiar informe: marca el ejemplo, avisa si no se puede copiar y no deja el rótulo atascado', async () => {
+  const copiados = []
+  const portapapeles = { writeText: async (t) => void copiados.push(t) }
+  const { ids, reloj, ctrl } = montarFalso({ portapapeles })
+  const boton = ids['btn-copiar-informe']
+  assert.equal(boton.textContent, 'Copiar informe')
+
+  // Recién cargada, la página lleva el ejemplo: el informe lo dice en su primera línea.
+  boton.disparar('click')
+  boton.disparar('click')
+  await new Promise((r) => setImmediate(r))
+  assert.equal(copiados.length, 2)
+  assert.equal(copiados[0].split('\n')[0], web.AVISO_INFORME_EJEMPLO)
+  assert.equal(boton.textContent, 'Informe copiado')
+  // Dos clics seguidos dejan un solo temporizador y el rótulo vuelve al original.
+  assert.equal(reloj.pendientes(), 1)
+  reloj.avanzar()
+  assert.equal(boton.textContent, 'Copiar informe')
+
+  // Con un texto propio no se marca como ejemplo.
+  ids['btn-alucinacion'].disparar('click')
+  assert.equal(ids['borrador-texto'].value, web.CASOS_DEMO.alucinacion.texto)
+  ids['borrador-texto'].value = 'Véase la STS 1/2020.'
+  boton.disparar('click')
+  await new Promise((r) => setImmediate(r))
+  assert.ok(!copiados[2].includes(web.AVISO_INFORME_EJEMPLO))
+  reloj.avanzar()
+
+  // El informe dice de cuándo es y cuánto texto se analizó.
+  assert.match(copiados[2], /^Informe de citas ecli-roj · 18\/12\/2026\nTexto analizado: 20 caracteres\n/)
+
+  // El recorte del análisis se dice en el informe.
+  ids['borrador-texto'].value = `Véase la STS 1/2020. ${'a'.repeat(web.MAX_TEXTO)}`
+  boton.disparar('click')
+  await new Promise((r) => setImmediate(r))
+  assert.match(copiados[3], /Análisis incompleto: Texto recortado/)
+  // Y el tamaño que declara es el del texto que de verdad se analizó, no el del campo.
+  assert.match(copiados[3], new RegExp(`\\nTexto analizado: ${web.MAX_TEXTO} caracteres\\n`))
+  ctrl.desmontar()
+  assert.equal(reloj.pendientes(), 0)
+
+  // Portapapeles que falla o que no existe: se avisa en el botón.
+  for (const roto of [{ writeText: () => Promise.reject(new Error('denegado')) }, { writeText() { throw new Error('x') } }, undefined]) {
+    const m = montarFalso({ portapapeles: roto })
+    m.ids['btn-copiar-informe'].disparar('click')
+    await new Promise((r) => setImmediate(r))
+    assert.equal(m.ids['btn-copiar-informe'].textContent, 'No se pudo copiar')
+    m.reloj.avanzar()
+    assert.equal(m.ids['btn-copiar-informe'].textContent, 'Copiar informe')
+  }
 })
 
 test('accesibilidad: aria-live solo en el resumen y la página no depende de JavaScript para explicarse', async () => {
@@ -624,7 +818,7 @@ function crearRelojFalso() {
   return reloj
 }
 
-function montarFalso() {
+function montarFalso({ portapapeles } = {}) {
   const creados = []
   const ids = {
     'borrador-texto': crearNodoFalso('textarea'),
@@ -633,8 +827,12 @@ function montarFalso() {
     'verificador-citas': crearNodoFalso('ul'),
     'verificador-ids': crearNodoFalso('ul'),
     'btn-ejemplo': crearNodoFalso('button'),
+    'btn-alucinacion': crearNodoFalso('button'),
+    'btn-respaldado': crearNodoFalso('button'),
+    'btn-copiar-informe': crearNodoFalso('button'),
     'btn-limpiar': crearNodoFalso('button'),
   }
+  ids['btn-copiar-informe'].textContent = 'Copiar informe'
   const docFalso = {
     getElementById: (id) => ids[id] ?? null,
     createElement: (tag) => {
@@ -647,6 +845,8 @@ function montarFalso() {
   const ctrl = web.montarVerificador(docFalso, {
     programar: reloj.programar,
     cancelar: reloj.cancelar,
+    portapapeles,
+    hoy: () => '18/12/2026',
   })
   assert.ok(ctrl)
   return { ids, creados, reloj, ctrl }
