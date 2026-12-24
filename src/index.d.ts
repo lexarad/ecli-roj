@@ -64,8 +64,9 @@ export interface CitaSinRespaldo extends Cita {
 export declare const RE_ECLI: RegExp
 
 /**
- * Forma de un ROJ completo, con o sin el prefijo `ROJ:`. Solo mira la forma:
- * {@linkcode esRoj} comprueba además el año y la sede.
+ * Forma de un ROJ completo, con o sin el prefijo `ROJ:`, incluida la sigla de la
+ * sede. {@linkcode esRoj} comprueba además el año y que un TS, AN, TSJ o AP sin
+ * sede lleve `ROJ:`: `STS 1234/2021` cumple esta expresión y no es un ROJ.
  */
 export declare const RE_ROJ: RegExp
 
@@ -86,8 +87,10 @@ export declare function esRoj(id: unknown): boolean
 export declare function esIdentificadorValido(id: unknown): boolean
 
 /**
- * Normaliza un identificador para compararlo: mayúsculas, sin el prefijo `ROJ:`
- * y sin espacios.
+ * Normaliza la escritura de un identificador: mayúsculas, sin el prefijo `ROJ:` y
+ * sin espacios. `ROJ: STS 1234/2021` y `STS 1234/2021` dan el mismo valor, pero el
+ * segundo no es un ROJ: para saber si dos identificadores son la misma resolución,
+ * usa {@linkcode claveResolucion}.
  */
 export declare function normalizarIdentificador(id: unknown): string
 
@@ -110,6 +113,10 @@ export declare function ecliDesdeRoj(id: unknown): string | null
 /**
  * Clave con la que coinciden dos identificadores de la misma resolución, o
  * `null` si el identificador no tiene forma válida.
+ *
+ * El ROJ y el ECLI de una misma resolución no coinciden si es de un juzgado
+ * (`SJPI 1/2020` da `ROJ:SJPI 1/2020`, no `ECLI:ES:JPI:2020:1`) ni si el ROJ es de
+ * un TSJ o una Audiencia Provincial sin sede.
  */
 export declare function claveResolucion(id: unknown): string | null
 

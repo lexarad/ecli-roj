@@ -106,8 +106,8 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
   órgano en palabras («del Supremo»), el asunto del TJUE («STJUE de 14 de marzo de
   2013, asunto C-415/11 (ECLI:EU:C:…)», que deja en ámbar las dos citas) y el número
   de recurso («(rec. 4567/2019)», cuyo año no se compara). Cualquier otra cosa deja
-  la cita en rojo. En el verificador web van aparte, en ámbar, con su
-  propio recuento. **El ámbar no se usa si el detector ve una contradicción de año,
+  la cita en rojo. En el [verificador web](https://lexarad.github.io/ecli-roj/) van
+  aparte, en ámbar, con su propio recuento. **El ámbar no se usa si el detector ve una contradicción de año,
   órgano, sede o tipo** (lo que no ve está más abajo, en «Lo que todavía no
   reconoce»). Por eso no llevan `juntoA`, y siguen en rojo:
   - la cita cuyo año (del número/año, de la fecha larga o corta, también la del hueco)
@@ -230,7 +230,7 @@ sigue haciendo falta que lo lea una persona.
 
 ### Verificador web
 
-En el campo de identificadores comprobados no hay prosa, así que `STS 1234/2021` se lee
+Está en <https://lexarad.github.io/ecli-roj/>. En el campo de identificadores comprobados no hay prosa, así que `STS 1234/2021` se lee
 como `ROJ: STS 1234/2021`. En el texto, en cambio, `STS 1234/2021` sin `ROJ:` sigue
 siendo un número de sentencia: no queda respaldado aunque declares ese ROJ, y la página
 lo explica junto a la cita. La biblioteca no hace esta lectura: a `citasSinRespaldo`
