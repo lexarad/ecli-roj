@@ -4,6 +4,13 @@ Validación y detección de citas de jurisprudencia española (**ECLI** y **ROJ*
 para textos escritos por un modelo de lenguaje. Sin dependencias, ESM, Node ≥ 18.
 
 ```bash
+npx jsr add @lexarad/ecli-roj
+```
+
+Está en [JSR](https://jsr.io/@lexarad/ecli-roj), no en npm. También se puede instalar
+desde GitHub; entonces se importa como `'ecli-roj'`, sin `@lexarad/`:
+
+```bash
 npm install github:lexarad/ecli-roj
 ```
 
@@ -28,7 +35,7 @@ respaldarse con un identificador comprobable, no debería salir.
 ## Uso
 
 ```js
-import { citasSinRespaldo, esEcli, parseEcli } from 'ecli-roj'
+import { citasSinRespaldo, esEcli, parseEcli } from '@lexarad/ecli-roj'
 
 const texto = `
   Como recuerda el Tribunal Supremo (ROJ: STS 1234/2021), el plazo es de tres meses.
@@ -55,7 +62,7 @@ parseEcli('ECLI:ES:TS:2021:1234')
 | `ecliDesdeRoj(id)` | ECLI que corresponde a un ROJ (`STSJ CAT 1234/2020` → `ECLI:ES:TSJCAT:2020:1234`), o `null`; también `null` si el ROJ es de un TSJ o una Audiencia Provincial sin sede, o de un juzgado. |
 | `claveResolucion(id)` | Clave común de un ECLI y su ROJ, para saber si son la misma resolución. Un ROJ de juzgado se compara solo como ROJ. |
 | `identificadoresEnTexto(texto)` | Los ECLI y ROJ completos que aparecen en un texto. |
-| `normalizarIdentificador(id)` | Colapsa `ROJ: STS 1234/2021`, `Roj STS 1234/2021` y `sts 1234/2021`. Es solo una forma de escritura: para el respaldo ya no equivalen (eso lo decide `claveResolucion`, y `STS 1234/2021` sin `ROJ:` no es un ROJ). |
+| `normalizarIdentificador(id)` | Colapsa `ROJ: STS 1234/2021`, `Roj STS 1234/2021` y `sts 1234/2021`. Es solo una forma de escritura: para el respaldo no equivalen (eso lo decide `claveResolucion`, y `STS 1234/2021` sin `ROJ:` no es un ROJ). |
 | `citaJurisprudencia(texto)` | ¿El texto cita alguna resolución concreta? |
 | `detectarCitas(texto)` → `[{ cita, indice }]` | Todas las referencias encontradas. |
 | `citasSinRespaldo(texto, declarados)` → `[{ cita, indice, juntoA? }]` | Las que **no** respalda ningún identificador. `juntoA` solo aparece en una cita en prosa con un identificador declarado justo detrás (véase abajo). |
@@ -94,7 +101,7 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
   `citasSinRespaldo`, con `juntoA: 'ECLI:ES:TS:2020:1234'`. No es respaldo: el número
   de sentencia no tiene por qué coincidir con el del ECLI y el texto puede pegar el ECLI
   de otra resolución, pero basta con comprobar que es la misma. Las demás citas salen
-  sin `juntoA`, como en la 1.0. Entre la cita y el identificador caben, como mucho
+  sin `juntoA`. Entre la cita y el identificador caben, como mucho
   tres y en 80 caracteres: una fecha («de 3 de mayo», «de fecha 04/05/2021»), el
   órgano en palabras («del Supremo»), el asunto del TJUE («STJUE de 14 de marzo de
   2013, asunto C-415/11 (ECLI:EU:C:…)», que deja en ámbar las dos citas) y el número
@@ -239,13 +246,18 @@ identificador contra una fuente oficial — [CENDOJ](https://www.poderjudicial.e
 o el [buscador ECLI europeo](https://e-justice.europa.eu/topics/legislation-and-case-law/european-case-law-identifier-ecli-search-engine_es) — que es justo el paso que
 este paquete te obliga a dar.
 
-### Cambios sobre la 1.0 que dejan de aceptar algo
+## Si instalaste desde GitHub antes del 15 de diciembre de 2026
+
+La 1.0.0 es la primera versión publicada; si empiezas con ella, sáltate este apartado.
+El código que hubo en GitHub hasta entonces también decía `1.0.0` en su `package.json`,
+pero no llegó a publicarse como versión y se comporta de otra forma.
+
+### Lo que deja de aceptar
 
 - Dejan de ser ROJ válidos las leyes y referencias de repertorios privados con forma
   parecida (`RJ 2019/1234`, `Ley 39/2015`, `LO 6/1985`, `RD 1/2021`, `RDL 5/2020`), los
-  tipos de tribunales no españoles (`STJUE`, `STSJUE`, `STEDH`), `SJS` (el CENDOJ usa
-  `SJSO`) y los años anteriores a 1979 o posteriores al siguiente al actual.
-- `parseRoj` devuelve además `sede` (`null` si no la lleva).
+  tipos de tribunales no españoles (`STJUE`, `STEDH`), `SJS` (el CENDOJ usa `SJSO`) y
+  los años anteriores a 1979 o posteriores al siguiente al actual.
 - El respaldo es por igualdad, no por contención: una cita cuyo identificador solo
   contiene o empieza por el declarado ya no queda respaldada.
 - `detectarCitas` devuelve el identificador entero cuando lleva caracteres pegados
@@ -257,25 +269,26 @@ este paquete te obliga a dar.
   propio queda sin respaldo.
 - La forma corta sin `ROJ:` ni sede del TS, la AN, un TSJ o una AP (`STS 1234/2021`,
   `SAP 55/2018`) deja de ser un ROJ: es el número de sentencia de una cita en prosa, y
-  esa cita queda sin respaldo aunque se declare su ECLI. Para respaldarla, el texto
-  tiene que llevar el identificador (`ROJ: STS 1234/2021` o el ECLI). `STC 190/2020` y
-  los juzgados no cambian.
-- `ecliDesdeRoj` devuelve `null` para cualquier juzgado: su ROJ se compara solo como
-  ROJ, así que `ECLI:ES:JPI:2020:1` no respalda a `SJPI 1/2020` (declarar el ROJ tal
-  cual sí lo respalda).
+  esa cita queda sin respaldo aunque se declare `ROJ: STS 1234/2021`, que antes la
+  respaldaba. Para respaldarla, el texto tiene que llevar el identificador
+  (`ROJ: STS 1234/2021` o el ECLI). `STC 190/2020` y los juzgados (`SJPI 1/2020`)
+  siguen siendo ROJ.
 
-### Cambios sobre la 1.0 que notará quien ya la usa
+### Lo que añade o devuelve distinto
 
+- Son nuevas `ecliDesdeRoj`, `claveResolucion` e `identificadoresEnTexto`. Un ROJ y su
+  ECLI se respaldan ahora entre sí, salvo en los juzgados.
 - `detectarCitas` y `citasSinRespaldo` devuelven **más citas**: plurales (`SSTS`,
-  `AATS`…), «n.º», punto de millar, salto de línea suelto, «Roj» sin dos puntos.
-  «autos» en plural, en cambio, ya no es cita.
+  `AATS`…), «sentencia n.º 12/2020», «sentencia 1.234/2021», las partidas por un salto
+  de línea suelto y las que llevan más texto entre la abreviatura y el número.
 - Los **elementos de una lista** salen como citas propias y a secas: en `las STS
   1234/2021 y 99/2020`, la segunda cita es `99/2020`, sin abreviatura.
 - `RE_ROJ`, `esRoj`, `parseRoj` y `normalizarIdentificador` aceptan el prefijo sin dos
-  puntos (`ROJ STS 1234/2021`, como lo publica el CENDOJ).
+  puntos (`ROJ STS 1234/2021`, como lo publica el CENDOJ), y las tres primeras, también
+  la sede (`SAP M 1234/2020`). `parseRoj` la devuelve en `sede` (`null` si no la lleva).
 - Una cita de `citasSinRespaldo` puede llevar la clave **`juntoA`**: una comparación
   estricta de objetos (`deepEqual` contra `{ cita, indice }`) deja de pasar en esas
-  citas. Las que no la llevan conservan la forma de la 1.0.
+  citas. Las demás siguen siendo `{ cita, indice }`.
 
 ## Tests
 
