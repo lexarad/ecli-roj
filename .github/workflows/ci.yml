@@ -58,4 +58,4 @@ jobs:
         with:
           node-version: 24
       - name: Simulación de publicación en JSR
-        run: npx --yes jsr@0.16.1 publish --dry-run
+        run: npx --yes --package=jsr@0.16.1 --package=node-stream-zip@1.17.0 jsr publish --dry-run

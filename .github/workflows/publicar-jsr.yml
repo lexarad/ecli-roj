@@ -42,4 +42,4 @@ jobs:
         with:
           node-version: 24
       - name: Publicar
-        run: npx --yes jsr@0.16.1 publish
+        run: npx --yes --package=jsr@0.16.1 --package=node-stream-zip@1.17.0 jsr publish
