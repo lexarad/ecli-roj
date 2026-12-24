@@ -1,3 +1,4 @@
+/* @ts-self-types="./index.d.ts" */
 /**
  * ecli-roj — validación y detección de citas de jurisprudencia española.
  *
