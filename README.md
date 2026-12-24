@@ -4,7 +4,7 @@ Validación y detección de citas de jurisprudencia española (**ECLI** y **ROJ*
 para textos escritos por un modelo de lenguaje. Sin dependencias, ESM, Node ≥ 18.
 
 ```bash
-npm install ecli-roj
+npm install github:lexarad/ecli-roj
 ```
 
 ## Por qué existe
