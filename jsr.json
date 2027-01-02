@@ -1,0 +1,15 @@
+{
+  "$schema": "https://jsr.io/schema/config-file.v1.json",
+  "name": "@lexarad/ecli-roj",
+  "version": "1.0.0",
+  "license": "MIT",
+  "exports": "./src/index.js",
+  "publish": {
+    "include": [
+      "src",
+      "README.md",
+      "LICENSE",
+      "jsr.json"
+    ]
+  }
+}
