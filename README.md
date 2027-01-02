@@ -92,7 +92,7 @@ También se exportan `RE_ECLI`, `RE_ROJ` y `RE_CITA_JURISPRUDENCIA`.
   esté declarado. Si una cita, quitados sus identificadores, aún nombra un número/año,
   una fecha, `ECLI:` o `ROJ:`, tampoco queda respaldada. Una fecha escrita **delante**
   del identificador («STS de 12 de mayo de 2020 (ECLI:…)») cuenta como cita propia y
-  se marca: nada en el texto la ata a ese ECLI. Lo que no detecta como cita no se
+  se marca, con `juntoA` si ese ECLI está declarado. Lo que no detecta como cita no se
   marca nunca (véase más abajo).
 - **Junto a un identificador declarado**: una cita en prosa sin identificador propio
   que lleva justo detrás, tras coma, punto y coma, guion o raya, o entre paréntesis,
@@ -277,7 +277,8 @@ pero no llegó a publicarse como versión y se comporta de otra forma.
 ### Lo que añade o devuelve distinto
 
 - Son nuevas `ecliDesdeRoj`, `claveResolucion` e `identificadoresEnTexto`. Un ROJ y su
-  ECLI se respaldan ahora entre sí, salvo en los juzgados.
+  ECLI se respaldan ahora entre sí, salvo en los juzgados y en un TSJ o una Audiencia
+  Provincial sin sede.
 - `detectarCitas` y `citasSinRespaldo` devuelven **más citas**: plurales (`SSTS`,
   `AATS`…), «sentencia n.º 12/2020», «sentencia 1.234/2021», las partidas por un salto
   de línea suelto y las que llevan más texto entre la abreviatura y el número.
